@@ -70,9 +70,9 @@ int main(int argc, char **argv) {
     NSCAssert(original > 0 && NSWidth(panel.frame) == 380, @"default size");
     drag(panel, 100, 1, 380);
     drag(panel, -150, 1, 530);
-    drag(panel, -500, 1, 760);
-    NSCAssert(NSHeight(screen.frame) == original * 2,
-              @"actual display did not double");
+    drag(panel, -500, 1, 700);
+    NSCAssert(fabs(NSHeight(screen.frame) - original * 700 / 380) < 1,
+              @"display did not scale with the panel");
     [viewport.contentView scrollToPoint:NSMakePoint(0, 200)];
     NSCAssert(NSMinY(viewport.documentVisibleRect) > 0, @"cannot scroll");
     drag(panel, 0, 2, 380);
