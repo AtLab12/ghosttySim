@@ -1,0 +1,7 @@
+# Copy to ~/.config/gsim/projects/work.toml and adjust the root and command.
+[project]
+root = "~/Developer/Company/ios"
+
+[commands.run]
+command = "./tools/ios-run"
+args = ["--target", "//ios/App:MainApp", "--simulator", "{device.udid}"]

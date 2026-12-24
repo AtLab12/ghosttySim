@@ -1,0 +1,4 @@
+# The global fallback. Project overrides live in projects/*.toml beside this file.
+[commands.run]
+command = "flutter"
+args = ["run", "-d", "{device.udid}"]
