@@ -1,25 +1,21 @@
-<!-- LOGO -->
-<h1>
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/fe853809-ba8b-400b-83ab-a9a0da25be8a" alt="Logo" width="128">
-  <br>Ghostty
+<h1 align="center">
+  <img src="https://raw.githubusercontent.com/AtLab12/ghosttySim/embedded-simulator-prototype/macos/Assets.xcassets/GhosttySim.appiconset/256.png" alt="Wooden GhosttySim ghost beside an iPhone" width="128">
+  <br>GhosttySim
 </h1>
-  <p align="center">
-    Fast, native, feature-rich terminal emulator pushing modern features.
-    <br />
-    A native GUI or embeddable library via <code>libghostty</code>.
-    <br />
-    <a href="#about">About</a>
-    ·
-    <a href="https://ghostty.org/download">Download</a>
-    ·
-    <a href="https://ghostty.org/docs">Documentation</a>
-    ·
-    <a href="CONTRIBUTING.md">Contributing</a>
-    ·
-    <a href="HACKING.md">Developing</a>
-  </p>
-</p>
+
+GhosttySim is a macOS fork of Ghostty with an interactive iOS Simulator built into the terminal. The prototype lives on [`embedded-simulator-prototype`](https://github.com/AtLab12/ghosttySim/tree/embedded-simulator-prototype).
+
+- Press **⌘⇧S** to toggle a full-height panel on the right. Each Herdr workspace remembers its device and whether the panel is visible.
+- Green dots mark running simulators. Use the power button to shut down the selected device without opening Device Hub.
+- Run **`gsim run`** to launch your project on the selected simulator. Set a global command or a project override outside your repository. The bundled **`gsim-setup`** agent skill can configure it from an example command.
+
+[Build GhosttySim](https://github.com/AtLab12/ghosttySim/blob/embedded-simulator-prototype/macos/SimulatorCheck/README.md#rebuild-on-apple-silicon) · [Configure gsim](https://github.com/AtLab12/ghosttySim/blob/embedded-simulator-prototype/macos/gsim/README.md)
+
+---
+
+## Upstream Ghostty
+
+The documentation and downloads below refer to the original Ghostty project.
 
 ## About
 
