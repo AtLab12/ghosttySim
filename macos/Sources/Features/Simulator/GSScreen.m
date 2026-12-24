@@ -24,6 +24,11 @@
         ioSurfacesChangeCallback:(void (^)(id))block;
 - (void)unregisterDamageRectanglesCallbackWithUUID:(NSUUID *)key;
 - (void)unregisterIOSurfacesChangeCallbackWithUUID:(NSUUID *)key;
+- (instancetype)initWithDevice:(id)device error:(NSError **)error;
+- (void)sendWithMessage:(void *)buffer
+           freeWhenDone:(BOOL)free
+        completionQueue:(dispatch_queue_t)queue
+             completion:(void (^)(NSError *))completion;
 @end
 
 static NSString *run(NSString *path, NSArray *args) {
@@ -49,7 +54,10 @@ static void check(BOOL condition, NSString *reason) {
                                  userInfo:nil];
 }
 @interface GSScreen () {
-  id context, devices, phone, port;
+  id context, devices, phone, port, hid;
+  void *(*mouseMessage)(CGPoint *, CGPoint *, int, int, BOOL);
+  void *(*buttonMessage)(int, int, int);
+  void *(*keyMessage)(int, int);
   NSString *deviceID;
 
   id<MTLCommandQueue> queue;
@@ -57,9 +65,13 @@ static void check(BOOL condition, NSString *reason) {
   id<MTLTexture> texture;
   id backing;
   NSUUID *token;
+  NSMutableIndexSet *held;
+  BOOL touching;
+  CGPoint last;
 }
 - (void)start;
 - (void)stop;
+- (void)releaseInputs;
 @end
 
 @implementation GSScreen
@@ -109,7 +121,76 @@ static void check(BOOL condition, NSString *reason) {
     NSLog(@"Surface %zux%zu, format %08x, bytes/pixel %zu",
           IOSurfaceGetWidth(s), IOSurfaceGetHeight(s),
           IOSurfaceGetPixelFormat(s), IOSurfaceGetBytesPerElement(s));
+  mouseMessage = dlsym(lib, "IndigoHIDMessageForMouseNSEvent");
+  buttonMessage = dlsym(lib, "IndigoHIDMessageForButton");
+  keyMessage = dlsym(lib, "IndigoHIDMessageForKeyboardArbitrary");
+  Class client = NSClassFromString(@"SimulatorKit.SimDeviceLegacyHIDClient");
+  hid = [[client alloc] initWithDevice:phone error:&err];
+
+  check(hid && mouseMessage && buttonMessage && keyMessage,
+        err.localizedDescription ?: @"HID unavailable");
 }
+- (void)sendHID:(void *)buffer {
+  if (!buffer)
+    return;
+  [hid sendWithMessage:buffer
+          freeWhenDone:YES
+       completionQueue:dispatch_get_main_queue()
+            completion:^(NSError *err) {
+              if (err)
+                NSLog(@"Input failed: %@", err);
+            }];
+}
+// Xcode 27.3 creates two 160-byte payloads after a 32-byte header.
+// Each payload needs normalized, top-left-origin x/y instead of AppKit
+// coordinates.
+- (void)finger:(CGPoint)location down:(BOOL)down {
+  CGPoint point = location;
+  uint8_t *m = mouseMessage(&point, NULL, 0x32, down ? 1 : 2, NO);
+  if (!m)
+    return;
+  uint32_t stride = 0;
+  if (malloc_size(m) >= 32)
+    memcpy(&stride, m + 24, 4);
+  if (stride != 160 || malloc_size(m) < 32 + 2 * stride || m[28] != 2) {
+    free(m);
+    NSLog(@"Unsupported SimulatorKit touch format");
+    return;
+  }
+  for (int i = 0; i < 2; i++)
+    memcpy(m + 60 + i * stride, &location, sizeof(location));
+  [self sendHID:m];
+}
+- (void)home {
+  [self sendHID:buttonMessage(0, 1, 0x33)];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 80 * NSEC_PER_MSEC),
+                 dispatch_get_main_queue(), ^{
+                   [self sendHID:self->buttonMessage(0, 2, 0x33)];
+                 });
+}
+
+// macOS virtual key positions -> USB HID keyboard page (0x07).
+static unsigned usage(unsigned code) {
+  static const unsigned char keys[128] = {
+      4,          22,         7,          9,         11,        10,
+      29,         27,         6,          25,        100,       5,
+      20,         26,         8,          21,        28,        23,
+      30,         31,         32,         33,        35,        34,
+      46,         38,         36,         45,        37,        39,
+      48,         18,         24,         47,        12,        19,
+      40,         15,         13,         52,        14,        51,
+      49,         54,         56,         17,        16,        55,
+      43,         44,         53,         42,        0,         41,
+      0,          0,          225,        0,         226,       224,
+      229,        230,        228,        0,         [76] = 88, [117] = 76,
+      [123] = 80, [124] = 79, [125] = 81, [126] = 82};
+  return code < 128 ? keys[code] : 0;
+}
+- (void)keyboard:(unsigned)code down:(BOOL)down {
+  if (usage(code))
+    [self sendHID:keyMessage(usage(code), down ? 1 : 2)];
+}
+
 static NSString *shader =
     @"#include <metal_stdlib>\n"
      "using namespace metal;\n"
@@ -138,6 +219,16 @@ static NSString *shader =
     return nil;
   }
 }
+- (BOOL)resignFirstResponder {
+  [self releaseInputs];
+  return [super resignFirstResponder];
+}
+- (BOOL)acceptsFirstResponder {
+  return YES;
+}
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+  return YES;
+}
 - (void)useSurface:(id)value {
   if (!token || !value)
     return;
@@ -158,6 +249,7 @@ static NSString *shader =
   [self setNeedsDisplay:YES];
 }
 - (void)start {
+  held = [NSMutableIndexSet indexSet];
   self.paused = YES;
 
   self.enableSetNeedsDisplay = YES;
@@ -199,6 +291,7 @@ static NSString *shader =
   check(texture != nil, @"No display yet. Please retry.");
 }
 - (void)stop {
+  [self releaseInputs];
   if (token) {
     @try {
       [port unregisterDamageRectanglesCallbackWithUUID:token];
@@ -227,5 +320,67 @@ static NSString *shader =
 
   [cb presentDrawable:self.currentDrawable];
   [cb commit];
+}
+- (void)touch:(NSEvent *)event down:(BOOL)down {
+  CGPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+  last = CGPointMake(
+      fmax(0, fmin(1, p.x / self.bounds.size.width)),
+      fmax(0, fmin(1, self.isFlipped ? p.y / self.bounds.size.height
+                                     : 1 - p.y / self.bounds.size.height)));
+  [self finger:last down:down];
+  touching = down;
+}
+- (void)mouseDown:(NSEvent *)e {
+  [self.window makeFirstResponder:self];
+  [self touch:e down:YES];
+}
+- (void)mouseDragged:(NSEvent *)e {
+  if (touching)
+    [self touch:e down:YES];
+}
+- (void)mouseUp:(NSEvent *)e {
+  if (touching)
+    [self touch:e down:NO];
+}
+- (void)rightMouseDown:(NSEvent *)e {
+  [self home];
+}
+- (void)keyDown:(NSEvent *)e {
+  if (e.keyCode == 53) {
+    [self home];
+    return;
+  }
+  if (e.modifierFlags & NSEventModifierFlagCommand) {
+    [super keyDown:e];
+    return;
+  }
+  [held addIndex:e.keyCode];
+  [self keyboard:e.keyCode down:YES];
+}
+- (void)keyUp:(NSEvent *)e {
+  if ([held containsIndex:e.keyCode]) {
+    [self keyboard:e.keyCode down:NO];
+    [held removeIndex:e.keyCode];
+  }
+}
+- (void)flagsChanged:(NSEvent *)e {
+  if (!usage(e.keyCode))
+    return;
+  if ([held containsIndex:e.keyCode])
+    [self keyUp:e];
+  else {
+    [held addIndex:e.keyCode];
+    [self keyboard:e.keyCode down:YES];
+  }
+}
+- (void)releaseInputs {
+  if (touching) {
+    [self finger:last down:NO];
+    touching = NO;
+  }
+  [held enumerateIndexesUsingBlock:^(NSUInteger code, BOOL *stop) {
+    [self keyboard:(unsigned)code down:NO];
+  }];
+  [held removeAllIndexes];
 }
 @end
