@@ -5,6 +5,11 @@ import SwiftUI
 /// Modifying `NSThemeFrame` can sometimes be unpredictable.
 class TerminalViewContainer: NSView {
     private let terminalView: NSView
+    private let simulatorPanel = GSPanel(frame: .zero)
+
+    func toggleSimulator() {
+        simulatorPanel.toggle()
+    }
 
     /// Background color applied with glass effect
     private(set) var glassEffectView: NSView?
@@ -54,12 +59,22 @@ class TerminalViewContainer: NSView {
 
     private func setup() {
         addSubview(terminalView)
+        simulatorPanel.returnFocus = { [weak self] in
+            guard let controller = self?.window?.windowController as? TerminalController,
+                  let surface = controller.focusedSurface else { return }
+            controller.focusSurface(surface)
+        }
+        addSubview(simulatorPanel)
+        simulatorPanel.translatesAutoresizingMaskIntoConstraints = false
         terminalView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             terminalView.topAnchor.constraint(equalTo: topAnchor),
             terminalView.leadingAnchor.constraint(equalTo: leadingAnchor),
             terminalView.bottomAnchor.constraint(equalTo: bottomAnchor),
-            terminalView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            terminalView.trailingAnchor.constraint(equalTo: simulatorPanel.leadingAnchor),
+            simulatorPanel.topAnchor.constraint(equalTo: topAnchor),
+            simulatorPanel.trailingAnchor.constraint(equalTo: trailingAnchor),
+            simulatorPanel.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
     }
 
