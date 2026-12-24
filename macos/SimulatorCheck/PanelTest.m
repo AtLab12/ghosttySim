@@ -25,6 +25,7 @@ static void focus(NSString *wid) {
       },
       @"workspace focus");
 }
+#include "RunCheck.h"
 int main() {
   @autoreleasepool {
     unsetenv("HERDR_SOCKET_PATH");
@@ -104,6 +105,7 @@ int main() {
         },
         @"restored hidden selection");
     [panel toggle];
+    checkRun(panel);
     NSLog(@"ALL PASS");
   }
 }
