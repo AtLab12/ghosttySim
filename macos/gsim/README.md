@@ -25,9 +25,17 @@ command = "./tools/ios-run"
 args = ["--target", "//ios/App:MainApp", "--simulator", "{device.udid}"]
 ```
 
-A matching root applies to the whole directory tree and runs from that root. The deepest match wins and replaces the entire global command. Duplicate matching roots and malformed settings fail before launching. Use absolute roots or paths starting with ~/ and double quotes. The supported TOML subset includes the two sections above, double-quoted JSON-compatible strings, string arrays, and # comments. No shell substitution occurs. Use one executable in command and one entry per argument. To use pipelines or shell-specific setup, point command at a trusted executable script.
+A matching root applies to the whole directory tree and runs from that root. The deepest match in each priority group wins and replaces the entire global command. Duplicate matching roots and malformed settings fail before launching. Use absolute roots or paths starting with ~/ and double quotes. The supported TOML subset includes the two sections above, double-quoted JSON-compatible strings, string arrays, and # comments. No shell substitution occurs. Use one executable in command and one entry per argument. To use pipelines or shell-specific setup, point command at a trusted executable script.
 
 The CLI substitutes `{device.udid}` within each argument. The child also receives `GSIM_DEVICE_UDID`, `GSIM_WORKSPACE_ID`, `GSIM_PROJECT_ROOT` and `GSIM_CONFIG_PATH`. Standalone mode has an empty workspace ID. While preparing the device, a different Herdr workspace or a changed simulator cancels the request. Once the child starts, its target stays fixed even during workspace changes.
+
+## Git worktrees
+
+Configure the main checkout once per Mac. A config for `~/Developer/Company/ios` also applies in the corresponding `ios` directory of any registered linked worktree, including a new one created later. Running from `/tmp/feature/ios/Sources` executes the command in `/tmp/feature/ios`. Relative executables come from that checkout. Only run commands in worktrees you trust.
+
+An explicit directory override wins over inherited settings, followed by the global fallback. A checkout nested inside the main checkout still runs its own code. Discovery uses the local Git worktree list. Separate clones, bare repositories and non-Git folders use directory matching. The simulator still comes from the current Herdr workspace.
+
+Runners receive `GSIM_WORKTREE_ROOT` (the checkout root or the effective project directory outside Git) and `GSIM_BUILD_DIR`. The latter is a suggested output path under `~/Library/Caches/dev.atlab12.ghosttysim/build`, keyed by the full resolved project path, or checkout path for a global Git runner. Identically named worktrees have distinct paths. Pass `{build.dir}` in an argument or use the variable in a wrapper. For example, an Xcode runner can use `-derivedDataPath "$GSIM_BUILD_DIR"`. The runner creates the directory and controls which outputs use it.
 
 ## Another Mac
 
