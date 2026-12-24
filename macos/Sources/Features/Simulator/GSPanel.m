@@ -16,14 +16,47 @@ static NSData *simctl(NSArray *arguments) {
   return task.terminationStatus ? nil : output;
 }
 
+static NSDictionary *deviceList(void) {
+  NSData *data = simctl(@[ @"list", @"devices", @"available", @"--json" ]);
+  return data ? [NSJSONSerialization JSONObjectWithData:data
+                                                options:0
+                                                  error:nil][@"devices"] : nil;
+}
+
+static NSString *offKey(NSString *identifier) {
+  return [@"sim.off." stringByAppendingString:identifier];
+}
+
+// All windows share a CoreSimulator device, even across workspace changes.
+static NSMutableSet<NSString *> *stopping;
+
+static void markDevice(NSMenuItem *item, NSString *state) {
+  BOOL running = [state isEqual:@"Booted"];
+  item.toolTip = state;
+  item.image =
+      running ? [NSImage imageWithSize:NSMakeSize(12, 12)
+                               flipped:NO
+                        drawingHandler:^BOOL(NSRect rect) {
+                          [NSColor.systemGreenColor setFill];
+                          [[NSBezierPath
+                              bezierPathWithOvalInRect:NSInsetRect(rect, 2, 2)]
+                              fill];
+                          return YES;
+                        }]
+              : nil;
+  item.image.accessibilityDescription = @"Running";
+  item.accessibilityLabel =
+      [NSString stringWithFormat:@"%@, %@", item.title, state];
+}
+
 @implementation GSPanel {
   NSPopUpButton *picker;
-  NSButton *closeButton, *homeButton, *retry;
+  NSButton *closeButton, *homeButton, *retry, *powerButton;
   NSTextField *status;
   GSScreen *screen;
   NSString *scope;
   NSLayoutConstraint *collapsed, *ideal;
-  NSUInteger generation;
+  NSUInteger generation, stateQuery;
 }
 - (instancetype)initWithFrame:(NSRect)frame {
   if (!(self = [super initWithFrame:frame]))
@@ -41,9 +74,29 @@ static NSData *simctl(NSArray *arguments) {
                        title:@"Hide simulator (⌘⇧S)"
                       action:@selector(toggle)];
   homeButton = [self button:@"house" title:@"Home" action:@selector(home)];
+  powerButton = [self button:@"power"
+                       title:@"Shut down selected simulator"
+                      action:@selector(confirmShutdown)];
+  powerButton.enabled = NO;
+  if (!stopping)
+    stopping = [NSMutableSet set];
+  [NSNotificationCenter.defaultCenter
+      addObserver:self
+         selector:@selector(updateStates:)
+             name:NSPopUpButtonWillPopUpNotification
+           object:picker];
+  [NSNotificationCenter.defaultCenter
+      addObserver:self
+         selector:@selector(updateStates:)
+             name:NSApplicationDidBecomeActiveNotification
+           object:nil];
+  [NSNotificationCenter.defaultCenter addObserver:self
+                                         selector:@selector(powerChanged:)
+                                             name:@"GSDevicePowerChanged"
+                                           object:nil];
   retry = [NSButton buttonWithTitle:@"Retry"
                              target:self
-                             action:@selector(refresh)];
+                             action:@selector(retryDevice)];
   [self addSubview:retry];
   status = [NSTextField wrappingLabelWithString:@""];
   status.alignment = NSTextAlignmentCenter;
@@ -101,7 +154,8 @@ static NSData *simctl(NSArray *arguments) {
   [super layout];
   CGFloat width = NSWidth(self.bounds), height = NSHeight(self.bounds);
   CGFloat top = height - self.safeAreaInsets.top;
-  picker.frame = NSMakeRect(10, top - 36, MAX(10, width - 85), 26);
+  picker.frame = NSMakeRect(10, top - 36, MAX(10, width - 117), 26);
+  powerButton.frame = NSMakeRect(width - 100, top - 36, 28, 26);
   homeButton.frame = NSMakeRect(width - 68, top - 36, 28, 26);
   closeButton.frame = NSMakeRect(width - 36, top - 36, 28, 26);
   status.frame = NSMakeRect(16, height / 2 - 35, MAX(width - 32, 1), 50);
@@ -133,6 +187,7 @@ static NSData *simctl(NSArray *arguments) {
   [screen removeFromSuperview];
   screen = nil;
   homeButton.enabled = NO;
+  powerButton.enabled = NO;
 }
 - (NSDictionary *)settings {
   return [NSUserDefaults.standardUserDefaults dictionaryForKey:scope] ?: @{};
@@ -166,6 +221,14 @@ static NSData *simctl(NSArray *arguments) {
   if (!identifier.length)
     return
         @{@"error" : @"Select a simulator in the panel, then retry gsim run."};
+  if ([stopping containsObject:identifier])
+    return @{@"error" : @"Simulator is shutting down. Retry after shutdown."};
+  if ([NSUserDefaults.standardUserDefaults boolForKey:offKey(identifier)]) {
+    if (expected)
+      return @{@"error" : @"Simulator was shut down."};
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:offKey(identifier)];
+    [self refresh];
+  }
   if (!screen) {
     if (!retry.hidden ||
         (picker.enabled && !picker.selectedItem.representedObject))
@@ -180,6 +243,7 @@ static NSData *simctl(NSArray *arguments) {
 }
 - (void)refresh {
   [self detach];
+  retry.title = @"Retry";
   status.stringValue = @"Looking for simulators…";
   retry.hidden = YES;
   picker.enabled = NO;
@@ -188,10 +252,7 @@ static NSData *simctl(NSArray *arguments) {
   NSUInteger current = generation;
   __weak GSPanel *weak = self;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-    NSData *data = simctl(@[ @"list", @"devices", @"available", @"--json" ]);
-    NSDictionary *rows =
-        data ? [NSJSONSerialization JSONObjectWithData:data options:0
-                                                 error:nil][@"devices"] : nil;
+    NSDictionary *rows = deviceList();
     dispatch_async(dispatch_get_main_queue(), ^{
       [weak populate:rows generation:current];
     });
@@ -204,6 +265,7 @@ static NSData *simctl(NSArray *arguments) {
       sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
   NSString *preferred = self.settings[@"udid"];
   NSMenuItem *match = nil;
+  BOOL booted = NO;
   for (NSString *runtime in keys.reverseObjectEnumerator) {
     if (![runtime containsString:@".iOS-"])
       continue;
@@ -220,13 +282,23 @@ static NSData *simctl(NSArray *arguments) {
             stringByAppendingFormat:@" · %@", [identifier substringToIndex:4]];
       [picker addItemWithTitle:label];
       picker.lastItem.representedObject = identifier;
-      if ([preferred isEqual:identifier])
+      markDevice(picker.lastItem, device[@"state"]);
+      if ([preferred isEqual:identifier]) {
         match = picker.lastItem;
+        booted = [device[@"state"] isEqual:@"Booted"];
+      }
     }
   }
   picker.enabled = picker.numberOfItems > 1;
   if (match) {
     [picker selectItem:match];
+    NSString *identifier = match.representedObject;
+    if ([stopping containsObject:identifier] ||
+        (!booted &&
+         [NSUserDefaults.standardUserDefaults boolForKey:offKey(identifier)])) {
+      [self showStopped:identifier];
+      return;
+    }
     [self selectPhone:picker];
     return;
   }
@@ -247,6 +319,12 @@ static NSData *simctl(NSArray *arguments) {
   }
   [self save:YES device:identifier];
   [self detach];
+  if ([stopping containsObject:identifier]) {
+    [self showStopped:identifier];
+    return;
+  }
+  [NSUserDefaults.standardUserDefaults removeObjectForKey:offKey(identifier)];
+  retry.title = @"Retry";
   status.stringValue = @"Connecting to simulator…";
   retry.hidden = YES;
   NSUInteger current = generation;
@@ -257,6 +335,12 @@ static NSData *simctl(NSArray *arguments) {
       GSPanel *panel = weak;
       if (!panel || panel->generation != current)
         return;
+      panel->generation++; // Discard state queries started during boot.
+      if (ready) {
+        markDevice(panel->picker.selectedItem, @"Booted");
+        panel->powerButton.enabled = YES;
+        [panel->picker synchronizeTitleAndSelectedItem];
+      }
       NSString *reason = nil;
       GSScreen *view =
           ready ? [GSScreen openDevice:identifier failure:&reason] : nil;
@@ -270,6 +354,118 @@ static NSData *simctl(NSArray *arguments) {
       panel->homeButton.enabled = YES;
       [panel addSubview:view];
       panel.needsLayout = YES;
+    });
+  });
+}
+
+- (void)retryDevice {
+  if (picker.selectedItem.representedObject)
+    [self selectPhone:picker];
+  else
+    [self refresh];
+}
+
+- (void)updateStates:(NSNotification *)note {
+  if (!self.window || self.hidden || !picker.enabled)
+    return;
+  NSUInteger current = generation, query = ++stateQuery;
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+    NSDictionary *rows = deviceList();
+    NSMutableDictionary *states = [NSMutableDictionary dictionary];
+    for (NSArray *devices in rows.allValues)
+      for (NSDictionary *device in devices)
+        states[device[@"udid"]] = device[@"state"];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (current != self->generation || query != self->stateQuery || !rows)
+        return;
+      for (NSMenuItem *item in self->picker.itemArray) {
+        if (!item.representedObject)
+          continue;
+        NSString *state = states[item.representedObject] ?: @"Unavailable";
+        markDevice(item, state);
+        if (item == self->picker.selectedItem && self->screen &&
+            [state isEqual:@"Shutdown"])
+          [self showStopped:item.representedObject];
+      }
+      [self->picker synchronizeTitleAndSelectedItem];
+    });
+  });
+}
+
+- (void)showStopped:(NSString *)identifier {
+  [self detach];
+  BOOL pending = [stopping containsObject:identifier];
+  [NSUserDefaults.standardUserDefaults setBool:YES forKey:offKey(identifier)];
+  status.stringValue = pending ? @"Shutting down…" : @"Simulator is shut down.";
+  retry.title = @"Start";
+  retry.hidden = pending;
+}
+
+- (void)powerChanged:(NSNotification *)note {
+  NSString *identifier = note.object;
+  if (self.hidden || !self.window)
+    return;
+  if (![picker.selectedItem.representedObject isEqual:identifier]) {
+    [self updateStates:nil];
+    return;
+  }
+  if ([note.userInfo[@"failed"] boolValue]) {
+    [self detach];
+    status.stringValue = @"Shutdown failed. Reconnect and try again.";
+    retry.title = @"Reconnect";
+    retry.hidden = NO;
+    [self updateStates:nil];
+    return;
+  }
+  [self showStopped:identifier];
+  markDevice(picker.selectedItem, [stopping containsObject:identifier]
+                                      ? @"Shutting down"
+                                      : @"Shutdown");
+  [picker synchronizeTitleAndSelectedItem];
+}
+
+- (void)confirmShutdown {
+  NSString *identifier = picker.selectedItem.representedObject;
+  if (!identifier || !powerButton.enabled)
+    return;
+  NSUInteger current = generation;
+  NSAlert *alert = [NSAlert new];
+  alert.messageText =
+      [NSString stringWithFormat:@"Shut down %@?", picker.title];
+  alert.informativeText =
+      @"This stops all apps on this simulator in every workspace that uses it. "
+      @"Installed apps and data stay on the device.";
+  [alert addButtonWithTitle:@"Cancel"];
+  [alert addButtonWithTitle:@"Shut Down"].hasDestructiveAction = YES;
+  [alert beginSheetModalForWindow:self.window
+                completionHandler:^(NSModalResponse result) {
+                  if (result == NSAlertSecondButtonReturn &&
+                      current == self->generation)
+                    [self shutdownDevice:identifier];
+                }];
+}
+
+- (void)shutdownDevice:(NSString *)identifier {
+  if (![picker.selectedItem.representedObject isEqual:identifier] ||
+      !powerButton.enabled || [stopping containsObject:identifier])
+    return;
+  [stopping addObject:identifier];
+  [NSNotificationCenter.defaultCenter
+      postNotificationName:@"GSDevicePowerChanged"
+                    object:identifier];
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    BOOL success = simctl(@[ @"shutdown", identifier ]) != nil;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [stopping removeObject:identifier];
+      if (!success)
+        [NSUserDefaults.standardUserDefaults
+            removeObjectForKey:offKey(identifier)];
+      [NSNotificationCenter.defaultCenter
+          postNotificationName:@"GSDevicePowerChanged"
+                        object:identifier
+                      userInfo:@{
+                        @"failed" : @(!success)
+                      }];
     });
   });
 }
