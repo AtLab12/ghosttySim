@@ -9,3 +9,7 @@ done
 if [ "$CODE_SIGNING_ALLOWED" != NO ]; then
     /usr/bin/codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$SCRIPT_OUTPUT_FILE_0"
 fi
+
+mkdir -p "$(dirname "$SCRIPT_OUTPUT_FILE_2")"
+cp "$SCRIPT_INPUT_FILE_3" "$SCRIPT_OUTPUT_FILE_1"
+cp "$SCRIPT_INPUT_FILE_4" "$SCRIPT_OUTPUT_FILE_2"

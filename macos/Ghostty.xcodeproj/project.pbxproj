@@ -414,9 +414,15 @@
 				"$(SRCROOT)/gsim/build.sh",
 				"$(SRCROOT)/gsim/main.m",
 				"$(SRCROOT)/gsim/Endpoint.h",
+				"$(SRCROOT)/gsim/skills/gsim-setup/SKILL.md",
+				"$(SRCROOT)/gsim/skills/gsim-setup/agents/openai.yaml",
 			);
 			name = "Bundle gsim";
-			outputPaths = ("$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/gsim",);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/gsim",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/skills/gsim-setup/SKILL.md",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/skills/gsim-setup/agents/openai.yaml",
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "/bin/sh \"$SCRIPT_INPUT_FILE_0\"";

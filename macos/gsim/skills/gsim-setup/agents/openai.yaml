@@ -1,0 +1,4 @@
+interface:
+  display_name: "Set up gsim run"
+  short_description: "Configure gsim from an example simulator command"
+  default_prompt: "Use $gsim-setup to configure gsim run for this project from my usual command."
