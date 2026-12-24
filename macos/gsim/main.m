@@ -103,12 +103,71 @@ static NSString *canonical(NSString *path) {
       .stringByResolvingSymlinksInPath;
 }
 
+static BOOL containsPath(NSString *root, NSString *path) {
+  return [root isEqual:path] || [root isEqual:@"/"] ||
+         [path hasPrefix:[root stringByAppendingString:@"/"]];
+}
+
+// Ignore inherited Git context (e.g. from a hook). Discovery must describe
+// the directory where the user invoked gsim.
+static NSString *gitOutput(NSArray *arguments) {
+  NSTask *task = [NSTask new];
+  task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/git"];
+  task.arguments = arguments;
+  NSMutableDictionary *env = NSProcessInfo.processInfo.environment.mutableCopy;
+  [env removeObjectsForKeys:@[
+    @"GIT_DIR", @"GIT_WORK_TREE", @"GIT_COMMON_DIR"
+  ]];
+  task.environment = env;
+  NSPipe *pipe = [NSPipe pipe];
+  task.standardOutput = pipe;
+  task.standardError = NSFileHandle.fileHandleWithNullDevice;
+  if (![task launchAndReturnError:nil])
+    return nil;
+  NSData *data = pipe.fileHandleForReading.readDataToEndOfFile;
+  [task waitUntilExit];
+  return task.terminationStatus
+             ? nil
+             : [[NSString alloc] initWithData:data
+                                     encoding:NSUTF8StringEncoding];
+}
+
+static NSString *checkoutRoot(NSString *cwd) {
+  NSString *top = gitOutput(@[ @"rev-parse", @"--show-toplevel" ]);
+  if (![top hasSuffix:@"\n"])
+    return nil;
+  NSString *path = canonical([top substringToIndex:top.length - 1]);
+  return path.isAbsolutePath && containsPath(path, cwd) ? path : nil;
+}
+
+// The first porcelain record is the main checkout. Require membership in
+// this exact worktree list, never a matching name, remote or branch.
+static NSString *primaryCheckout(NSString *checkout) {
+  NSString *list = gitOutput(@[ @"worktree", @"list", @"--porcelain", @"-z" ]);
+  NSString *primary = nil;
+  for (NSString *field in [list componentsSeparatedByString:@"\0"]) {
+    if ([field isEqual:@"bare"])
+      return nil;
+    if (![field hasPrefix:@"worktree "])
+      continue;
+    NSString *path = canonical([field substringFromIndex:9]);
+    if (!primary)
+      primary = path;
+    if ([path isEqual:checkout])
+      return [primary isEqual:checkout] ? nil : primary;
+  }
+  return nil;
+}
+
 static NSDictionary *configuration(NSString *directory) {
   NSString *cwd = canonical(NSFileManager.defaultManager.currentDirectoryPath);
+  NSString *checkout = checkoutRoot(cwd);
+  NSString *primary = checkout ? primaryCheckout(checkout) : nil;
   NSString *folder = [directory stringByAppendingPathComponent:@"projects"];
   NSString *global = [directory stringByAppendingPathComponent:@"config.toml"];
   NSString *selected = global, *root = nil;
   NSMutableSet *roots = [NSMutableSet set];
+  NSInteger best = 0;
   NSError *error = nil;
   NSArray *files =
       [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder
@@ -123,16 +182,27 @@ static NSDictionary *configuration(NSString *directory) {
     if (!path.isAbsolutePath)
       fail([file stringByAppendingString:
                      @" — set [project] root to an absolute path or ~/…"]);
-    if (![cwd isEqual:path] &&
-        ![cwd hasPrefix:[path stringByAppendingString:@"/"]] &&
-        ![path isEqual:@"/"])
+    NSString *candidate = path;
+    NSInteger rank = 2;
+    // Explicit roots inside this checkout win. Map a main-checkout config
+    // even when the linked checkout is nested under the main working tree.
+    if (primary && !containsPath(checkout, path) &&
+        containsPath(primary, path)) {
+      NSString *suffix = [path substringFromIndex:primary.length];
+      candidate = canonical([checkout stringByAppendingString:suffix]);
+      if (!containsPath(checkout, candidate))
+        continue;
+      rank = 1;
+    }
+    if (!containsPath(candidate, cwd))
       continue;
     if ([roots containsObject:path])
       fail([@"Duplicate gsim project root " stringByAppendingString:path]);
     [roots addObject:path];
-    if (path.length > root.length) {
+    if (rank > best || (rank == best && candidate.length > root.length)) {
+      best = rank;
       selected = file;
-      root = path;
+      root = candidate;
     }
   }
   if (![NSFileManager.defaultManager fileExistsAtPath:selected])
@@ -150,6 +220,7 @@ static NSDictionary *configuration(NSString *directory) {
   return @{
     @"file" : selected,
     @"root" : root ?: cwd,
+    @"checkout" : checkout ?: root ?: cwd,
     @"command" : config[@"command"],
     @"args" : config[@"args"] ?: @[]
   };
