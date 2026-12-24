@@ -1,0 +1,249 @@
+#import "Endpoint.h"
+#import <errno.h>
+#import <stdlib.h>
+
+__attribute__((noreturn)) static void fail(NSString *reason) {
+  fprintf(stderr, "gsim: %s\n", reason.UTF8String);
+  exit(1);
+}
+
+static NSString *trim(NSString *value) {
+  return [value
+      stringByTrimmingCharactersInSet:NSCharacterSet
+                                          .whitespaceAndNewlineCharacterSet];
+}
+
+// A deliberately small TOML subset: named sections, double-quoted strings
+// and string arrays. Never evaluate config in the shell.
+static NSDictionary *parse(NSString *file) {
+  NSError *error = nil;
+  NSString *text = [NSString stringWithContentsOfFile:file
+                                             encoding:NSUTF8StringEncoding
+                                                error:&error];
+  if (!text)
+    fail([NSString
+        stringWithFormat:@"%@ — %@", file, error.localizedDescription]);
+  NSString *section = nil, *pending = nil;
+  NSMutableDictionary *values = [NSMutableDictionary dictionary];
+  NSInteger lineNumber = 0;
+  for (NSString *raw in [text componentsSeparatedByString:@"\n"]) {
+    lineNumber++;
+    NSString *where =
+        [NSString stringWithFormat:@"%@:%ld", file, (long)lineNumber];
+    BOOL quoted = NO;
+    NSUInteger end = raw.length;
+    for (NSUInteger i = 0; i < raw.length; i++) {
+      unichar c = [raw characterAtIndex:i];
+      if (c == '\\' && quoted) {
+        i++;
+        continue;
+      }
+      if (c == '"')
+        quoted = !quoted;
+      if (c == '#' && !quoted) {
+        end = i;
+        break;
+      }
+    }
+    NSString *line = trim([raw substringToIndex:end]);
+    if (!line.length)
+      continue;
+    if (pending) {
+      line = [pending stringByAppendingFormat:@" %@", line];
+      pending = nil;
+    }
+    if ([line isEqual:@"[project]"] || [line isEqual:@"[commands.run]"]) {
+      section = line;
+      continue;
+    }
+    NSRange sep = [line rangeOfString:@"="];
+    if (!section || sep.location == NSNotFound)
+      fail([where
+          stringByAppendingString:
+              @" — expected [project] or [commands.run] and key = value"]);
+    NSString *key = trim([line substringToIndex:sep.location]);
+    NSString *value = trim([line substringFromIndex:NSMaxRange(sep)]);
+    BOOL array = [key isEqual:@"args"];
+    if (!([section isEqual:@"[project]"]
+              ? [key isEqual:@"root"]
+              : ([key isEqual:@"command"] || array)) ||
+        values[key])
+      fail([where
+          stringByAppendingFormat:@" — unknown or duplicate setting %@", key]);
+    if (array && [value hasPrefix:@"["] && ![value hasSuffix:@"]"]) {
+      pending = line;
+      continue;
+    }
+    id parsed = [NSJSONSerialization
+        JSONObjectWithData:[value dataUsingEncoding:NSUTF8StringEncoding]
+                   options:NSJSONReadingFragmentsAllowed
+                     error:nil];
+    if (array) {
+      if (![parsed isKindOfClass:NSArray.class])
+        fail([where stringByAppendingString:
+                        @" — args must be an array of double-quoted strings"]);
+    } else if (![parsed isKindOfClass:NSString.class] || ![parsed length]) {
+      fail([where stringByAppendingFormat:
+                      @" — %@ must be a nonempty double-quoted string", key]);
+    }
+    for (id part in array ? parsed : @[ parsed ]) {
+      if (![part isKindOfClass:NSString.class] ||
+          [part rangeOfString:@"\0"].location != NSNotFound)
+        fail([where stringByAppendingString:@" — invalid string"]);
+    }
+    values[key] = parsed;
+  }
+  if (pending)
+    fail([file stringByAppendingString:@" — incomplete args array"]);
+  return values;
+}
+
+static NSString *canonical(NSString *path) {
+  return path.stringByExpandingTildeInPath.stringByStandardizingPath
+      .stringByResolvingSymlinksInPath;
+}
+
+static NSDictionary *configuration(NSString *directory) {
+  NSString *cwd = canonical(NSFileManager.defaultManager.currentDirectoryPath);
+  NSString *folder = [directory stringByAppendingPathComponent:@"projects"];
+  NSString *global = [directory stringByAppendingPathComponent:@"config.toml"];
+  NSString *selected = global, *root = nil;
+  NSMutableSet *roots = [NSMutableSet set];
+  NSError *error = nil;
+  NSArray *files =
+      [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder
+                                                        error:&error];
+  if (!files && error.code != NSFileReadNoSuchFileError)
+    fail(error.localizedDescription);
+  for (NSString *name in files) {
+    if (![name.pathExtension isEqual:@"toml"] || [name hasPrefix:@"."])
+      continue;
+    NSString *file = [folder stringByAppendingPathComponent:name];
+    NSString *path = canonical(parse(file)[@"root"]);
+    if (!path.isAbsolutePath)
+      fail([file stringByAppendingString:
+                     @" — set [project] root to an absolute path or ~/…"]);
+    if (![cwd isEqual:path] &&
+        ![cwd hasPrefix:[path stringByAppendingString:@"/"]] &&
+        ![path isEqual:@"/"])
+      continue;
+    if ([roots containsObject:path])
+      fail([@"Duplicate gsim project root " stringByAppendingString:path]);
+    [roots addObject:path];
+    if (path.length > root.length) {
+      selected = file;
+      root = path;
+    }
+  }
+  if (![NSFileManager.defaultManager fileExistsAtPath:selected])
+    fail([NSString
+        stringWithFormat:
+            @"Create %@ with:\n[commands.run]\ncommand = \"flutter\"\nargs = "
+            @"[\"run\", \"-d\", \"{device.udid}\"]",
+            global]);
+  NSDictionary *config = parse(selected);
+  if (!config[@"command"])
+    fail([selected
+        stringByAppendingString:@" — missing [commands.run] command"]);
+  if (!root && config[@"root"])
+    fail(@"Move project-specific configuration into gsim/projects/*.toml.");
+  return @{
+    @"file" : selected,
+    @"root" : root ?: cwd,
+    @"command" : config[@"command"],
+    @"args" : config[@"args"] ?: @[]
+  };
+}
+
+static NSString *resolveDevice(NSDictionary *env) {
+  CFMessagePortRef port =
+      CFMessagePortCreateRemote(NULL, (__bridge CFStringRef)GSRunEndpoint());
+  if (!port)
+    fail(@"Open the updated GhosttySim app first.");
+  NSMutableDictionary *request = [@{
+    @"session" : env[@"HERDR_SOCKET_PATH"] ?: @"",
+    @"workspace" : env[@"HERDR_WORKSPACE_ID"] ?: @""
+  } mutableCopy];
+  double deadline = NSProcessInfo.processInfo.systemUptime + 180;
+  while (NSProcessInfo.processInfo.systemUptime < deadline)
+    @autoreleasepool {
+      NSData *body = [NSJSONSerialization dataWithJSONObject:request
+                                                     options:0
+                                                       error:nil];
+      CFDataRef reply = NULL;
+      SInt32 result =
+          CFMessagePortSendRequest(port, 1, (__bridge CFDataRef)body, 3, 15,
+                                   kCFRunLoopDefaultMode, &reply);
+      if (result != kCFMessagePortSuccess || !reply)
+        fail(@"GhosttySim did not respond. Check the app and retry.");
+      id response =
+          [NSJSONSerialization JSONObjectWithData:CFBridgingRelease(reply)
+                                          options:0
+                                            error:nil];
+      if (![response isKindOfClass:NSDictionary.class])
+        fail(@"Invalid GhosttySim response.");
+      if (response[@"error"])
+        fail(response[@"error"]);
+      NSString *udid = response[@"udid"];
+      if (![[NSUUID alloc] initWithUUIDString:udid])
+        fail(@"Invalid simulator identifier.");
+      if ([response[@"ready"] boolValue]) {
+        CFRelease(port);
+        return udid;
+      }
+      if (!request[@"expected"])
+        fprintf(stderr, "gsim: waiting for simulator %s…\n", udid.UTF8String);
+      request[@"expected"] = udid;
+      [NSThread sleepForTimeInterval:.2];
+    }
+  fail(@"Simulator did not become ready in three minutes.");
+}
+
+int main(int argc, char **argv) {
+  @autoreleasepool {
+    if (argc != 2 || strcmp(argv[1], "run") != 0) {
+      fprintf(stderr, "Usage: gsim run\n");
+      return 64;
+    }
+    NSDictionary *env = NSProcessInfo.processInfo.environment;
+    NSString *base = env[@"XDG_CONFIG_HOME"];
+    if (!base.isAbsolutePath)
+      base = [NSHomeDirectory() stringByAppendingPathComponent:@".config"];
+    NSDictionary *config =
+        configuration([base stringByAppendingPathComponent:@"gsim"]);
+    NSString *udid = resolveDevice(env);
+    NSString *root = config[@"root"];
+    if (chdir(root.fileSystemRepresentation) != 0)
+      fail([@"Cannot enter " stringByAppendingString:root]);
+    NSDictionary *exports = @{
+      @"GSIM_DEVICE_UDID" : udid,
+      @"GSIM_PROJECT_ROOT" : root,
+      @"GSIM_CONFIG_PATH" : config[@"file"],
+      @"GSIM_WORKSPACE_ID" : env[@"HERDR_WORKSPACE_ID"] ?: @"",
+      @"PWD" : root
+    };
+    for (NSString *key in exports)
+      if (setenv(key.UTF8String, [exports[key] UTF8String], 1))
+        fail(@"Could not set run environment.");
+    NSString *command = [config[@"command"] stringByExpandingTildeInPath];
+    NSArray *args = config[@"args"];
+    char **execArgs = calloc(args.count + 2, sizeof(char *));
+    if (!execArgs)
+      fail(@"Out of memory.");
+    execArgs[0] = strdup(command.fileSystemRepresentation);
+    for (NSUInteger i = 0; i < args.count; i++) {
+      NSString *arg =
+          [args[i] stringByReplacingOccurrencesOfString:@"{device.udid}"
+                                             withString:udid];
+      execArgs[i + 1] = strdup(arg.UTF8String);
+      if (!execArgs[i + 1])
+        fail(@"Out of memory.");
+    }
+    // Preserve the terminal, PATH, signals, interactive input, and exit status.
+    execvp(execArgs[0], execArgs);
+    int err = errno;
+    fprintf(stderr, "gsim: cannot run %s (%s). Check %s\n", execArgs[0],
+            strerror(err), [config[@"file"] fileSystemRepresentation]);
+    return err == ENOENT ? 127 : 126;
+  }
+}
