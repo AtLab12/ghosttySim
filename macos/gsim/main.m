@@ -100,8 +100,18 @@ static NSDictionary *parse(NSString *file) {
 }
 
 static NSString *canonical(NSString *path) {
-  return path.stringByExpandingTildeInPath.stringByStandardizingPath
-      .stringByResolvingSymlinksInPath;
+  // The configured app subdirectory may only exist on the linked branch.
+  // Resolve the nearest existing parent consistently (including /private/var).
+  NSString *full = path.stringByExpandingTildeInPath.stringByStandardizingPath;
+  if (!full.isAbsolutePath)
+    return full;
+  NSString *parent = full;
+  while (parent.length > 1 &&
+         ![NSFileManager.defaultManager fileExistsAtPath:parent])
+    parent = parent.stringByDeletingLastPathComponent;
+  NSString *resolved = parent.stringByResolvingSymlinksInPath;
+  return [resolved
+      stringByAppendingString:[full substringFromIndex:parent.length]];
 }
 
 static BOOL containsPath(NSString *root, NSString *path) {

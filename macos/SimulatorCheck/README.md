@@ -47,3 +47,7 @@ base=macos/Sources/Features/Simulator
 xcrun clang -Wall -fobjc-arc -fmodules -I"$base" macos/SimulatorCheck/ResizeTest.m "$base"/*.m -framework MetalKit -framework Metal -framework Cocoa -framework IOSurface -o /tmp/ResizeTest
 /tmp/ResizeTest "$TEST_UDID"
 ```
+
+## Git worktree CLI test
+
+Run `python3 macos/SimulatorCheck/WorktreeTest.py /Applications/GhosttySim.app/Contents/MacOS/gsim` from the repository root. This uses a temporary repository and an isolated device-selection endpoint. It checks shared configs, nested app roots, explicit overrides, build paths and independent clones without launching a simulator.
