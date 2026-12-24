@@ -2,9 +2,11 @@
 
 Use a normal terminal window and a single local Herdr session. Start Herdr as usual. Press **⌘⇧S**, then pick an installed iOS simulator in the top bar. The selection and whether the panel is open are saved independently under the fork’s defaults, keyed by Herdr socket and workspace ID. Hiding or changing workspaces detaches the display without shutting down the phone. A workspace without a saved selection starts collapsed. Use the house button, Escape while the phone has focus, or right-click for Home. Click the terminal to return keyboard input.
 
+A green dot in the picker marks each booted simulator. Status refreshes when the panel opens, when the picker opens and when GhosttySim becomes active. Choose a running device and click the power button beside Home to shut it down. Confirming stops apps on that device across all workspaces. It does not erase the simulator. The panel remembers the selection and shows **Start** when you return. Click **Start**, select the device again or use `gsim run` to boot it.
+
 The right column is 380 points, capped at 48% of the window. It shows the full phone in portrait aspect ratio. The app listens to the local Herdr socket even if the shell in this window is not attached. When the socket is unavailable, the panel uses a separate standalone preference. Named sessions require setting HERDR_SESSION or HERDR_SOCKET_PATH when launching the Mac app. Multiple simultaneous Herdr clients with independent focus are outside this version’s scope.
 
-This build uses private Xcode 27.3 interfaces for direct IOSurface import and input. Rotation, multitouch and full international keyboard translation are not implemented. If a device shuts down externally, toggle the panel off and on. There is no dependency on SurfaceLab or AXe. [AXe's private interface references](https://github.com/cameroncooke/AXe/tree/ecbc4f831eae81ae22d6566c9589ad48bd5f8ce8/Packages/IDBKit) informed the input layout. The app is separately identified as dev.atlab12.ghosttysim. Upstream Sparkle updates are disabled to preserve the feature. Ghostty’s usual config file locations still apply.
+This build uses private Xcode 27.3 interfaces for direct IOSurface import and input. Rotation, multitouch and full international keyboard translation are not implemented. There is no dependency on SurfaceLab or AXe. [AXe's private interface references](https://github.com/cameroncooke/AXe/tree/ecbc4f831eae81ae22d6566c9589ad48bd5f8ce8/Packages/IDBKit) informed the input layout. The app is separately identified as dev.atlab12.ghosttysim. Upstream Sparkle updates are disabled to preserve the feature. Ghostty’s usual config file locations still apply.
 
 ## Rebuild on Apple silicon
 
@@ -24,4 +26,14 @@ Requires the iPhone 17 Pro iOS 26.5 simulator, Herdr at ~/.local/bin/herdr, and 
 base=macos/Sources/Features/Simulator
 xcrun clang -Wall -fobjc-arc -fmodules -I"$base" macos/SimulatorCheck/PanelTest.m "$base"/*.m -framework MetalKit -framework Metal -framework Cocoa -framework IOSurface -o /tmp/PanelTest
 /tmp/PanelTest
+```
+
+## Simulator power test
+
+Set `TEST_UDID` to an available, powered-off iOS simulator reserved for testing. The test boots and shuts it down twice and checks the picker, confirmation sheet, restored selection and CLI restart path.
+
+```sh
+base=macos/Sources/Features/Simulator
+xcrun clang -Wall -fobjc-arc -fmodules -I"$base" macos/SimulatorCheck/PowerTest.m "$base"/*.m -framework MetalKit -framework Metal -framework Cocoa -framework IOSurface -o /tmp/PowerTest
+/tmp/PowerTest "$TEST_UDID"
 ```
