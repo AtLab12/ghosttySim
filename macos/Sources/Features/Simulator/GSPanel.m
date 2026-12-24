@@ -50,10 +50,11 @@ static void markDevice(NSMenuItem *item, NSString *state) {
 }
 
 static const CGFloat panelWidth = 380;
+static const CGFloat maximumPanelWidth = 700;
 static const CGFloat terminalReserve = 240;
 
 static CGFloat clampWidth(CGFloat width) {
-  return MAX(panelWidth, MIN(2 * panelWidth, width));
+  return MAX(panelWidth, MIN(maximumPanelWidth, width));
 }
 
 // Keep the top of a zoomed phone visible when the document grows.
