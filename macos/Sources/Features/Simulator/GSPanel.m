@@ -1,4 +1,5 @@
 #import "GSPanel.h"
+#import "GSRunBridge.h"
 #import "GSScreen.h"
 #import "GSWorkspace.h"
 
@@ -91,6 +92,7 @@ static NSData *simctl(NSArray *arguments) {
   [super viewDidMoveToWindow];
   if (self.window) {
     [GSWorkspace.shared start];
+    GSRegisterRunPanel(self);
     [self restore];
   } else
     [self detach];
@@ -111,7 +113,9 @@ static NSData *simctl(NSArray *arguments) {
         NSMakeRect((width - w) / 2, 10 + (top - 56 - h) / 2, w, h));
   }
 }
-- (void)workspaceChanged:(NSNotification *)note { [self restore]; }
+- (void)workspaceChanged:(NSNotification *)note {
+  [self restore];
+}
 - (void)deactivate:(NSNotification *)note {
   [screen releaseInputs];
 }
@@ -122,7 +126,8 @@ static NSData *simctl(NSArray *arguments) {
   generation++;
   if (screen && self.window.firstResponder == screen) {
     [self.window makeFirstResponder:nil];
-    if (self.returnFocus) self.returnFocus();
+    if (self.returnFocus)
+      self.returnFocus();
   }
   [screen stop];
   [screen removeFromSuperview];
@@ -148,6 +153,26 @@ static NSData *simctl(NSArray *arguments) {
     [self detach];
   else
     [self refresh];
+}
+- (NSDictionary *)prepareForRun:(NSString *)expected {
+  NSString *identifier = self.settings[@"udid"];
+  if (expected && ![identifier isEqual:expected])
+    return @{@"error" : @"The device selection changed. Retry gsim run."};
+  if (self.hidden) {
+    if (expected)
+      return @{@"error" : @"The simulator panel was closed."};
+    [self toggle];
+  }
+  if (!identifier.length)
+    return
+        @{@"error" : @"Select a simulator in the panel, then retry gsim run."};
+  if (!screen) {
+    if (!retry.hidden ||
+        (picker.enabled && !picker.selectedItem.representedObject))
+      return @{@"error" : status.stringValue};
+    return @{@"udid" : identifier, @"ready" : @NO};
+  }
+  return @{@"udid" : identifier, @"ready" : @YES};
 }
 - (void)toggle {
   [self save:self.hidden device:self.settings[@"udid"]];
