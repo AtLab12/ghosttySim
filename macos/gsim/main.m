@@ -1,4 +1,5 @@
 #import "Endpoint.h"
+#import <CommonCrypto/CommonDigest.h>
 #import <errno.h>
 #import <stdlib.h>
 
@@ -221,9 +222,24 @@ static NSDictionary *configuration(NSString *directory) {
     @"file" : selected,
     @"root" : root ?: cwd,
     @"checkout" : checkout ?: root ?: cwd,
+    @"buildRoot" : root ?: checkout ?: cwd,
     @"command" : config[@"command"],
     @"args" : config[@"args"] ?: @[]
   };
+}
+
+// Build paths must remain stable across branch changes and separate even
+// identically named checkouts. Runners decide how to use this directory.
+static NSString *buildDirectory(NSString *path) {
+  NSData *bytes = [path dataUsingEncoding:NSUTF8StringEncoding];
+  unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+  CC_SHA256(bytes.bytes, (CC_LONG)bytes.length, digest);
+  NSMutableString *key = [NSMutableString string];
+  for (NSUInteger i = 0; i < 16; ++i)
+    [key appendFormat:@"%02x", digest[i]];
+  return [[NSHomeDirectory() stringByAppendingPathComponent:
+                                 @"Library/Caches/dev.atlab12.ghosttysim/build"]
+      stringByAppendingPathComponent:key];
 }
 
 static NSString *resolveDevice(NSDictionary *env) {
@@ -286,7 +302,10 @@ int main(int argc, char **argv) {
     NSString *root = config[@"root"];
     if (chdir(root.fileSystemRepresentation) != 0)
       fail([@"Cannot enter " stringByAppendingString:root]);
+    NSString *build = buildDirectory(config[@"buildRoot"]);
     NSDictionary *exports = @{
+      @"GSIM_WORKTREE_ROOT" : config[@"checkout"],
+      @"GSIM_BUILD_DIR" : build,
       @"GSIM_DEVICE_UDID" : udid,
       @"GSIM_PROJECT_ROOT" : root,
       @"GSIM_CONFIG_PATH" : config[@"file"],
@@ -306,6 +325,8 @@ int main(int argc, char **argv) {
       NSString *arg =
           [args[i] stringByReplacingOccurrencesOfString:@"{device.udid}"
                                              withString:udid];
+      arg = [arg stringByReplacingOccurrencesOfString:@"{build.dir}"
+                                           withString:build];
       execArgs[i + 1] = strdup(arg.UTF8String);
       if (!execArgs[i + 1])
         fail(@"Out of memory.");
