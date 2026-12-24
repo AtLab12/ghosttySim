@@ -252,6 +252,10 @@ class AppDelegate: NSObject,
         // Initial config loading
         ghosttyConfigDidChange(config: ghostty.config)
 
+        if !UserDefaults.standard.bool(forKey: "DisableGsimIntegration") {
+            GsimIntegration.install(contents: Bundle.main.bundleURL.appendingPathComponent("Contents"))
+        }
+
         // Local GhosttySim builds must never install the upstream application.
 
         #if DEBUG

@@ -31,12 +31,19 @@ The CLI substitutes `{device.udid}` within each argument. The child also receive
 
 ## Another Mac
 
-With the app in /Applications and ~/.local/bin on PATH, run the following once. The sample config files are next to this README in the fork. You can also create the files above by hand.
+Place GhosttySim.app in its permanent location and launch it once. GhosttySim links the bundled CLI into `~/.local/bin/gsim`. If that directory is outside PATH, run `~/.local/bin/gsim run` directly. The app leaves shell profiles alone.
 
-```sh
-mkdir -p ~/.local/bin ~/.config/gsim/projects
-ln -s /Applications/GhosttySim.app/Contents/MacOS/gsim ~/.local/bin/gsim
-```
+### Configure a project with an agent
+
+Start a new local agent session in the project directory and ask, for example,
+
+> Set up gsim for this project. I usually run `flutter run --flavor staging -d "iPhone 17"`.
+
+The bundled `gsim-setup` skill guides the agent to create a project override, preserving your flags and replacing the device with the workspace UDID. Ask explicitly for a global default to change config.toml. The agent needs permission to write your local settings. Setup does not launch your command.
+
+GhosttySim registers links to `Contents/Resources/skills/gsim-setup` in `~/.agents/skills` and `~/.claude/skills`. Agents must support one of these user skill locations and allow local skills. Restart an agent that caches skills. For other tools, point the agent at the bundled SKILL.md if it can read local files. Remote agents need access to the Mac running gsim.
+
+Existing files and custom links are preserved. Replacing the app at the same path updates the linked skill. To stop automatic registration, run `defaults write dev.atlab12.ghosttysim DisableGsimIntegration -bool true` and remove only the links pointing into GhosttySim.app. This also disables CLI link creation. Your runner configuration remains in place.
 
 Xcode and the selected iOS runtime must be available. One GhosttySim instance serves the local login session via a CFMessagePort. The app only resolves the device. It never accepts a build command over IPC.
 
