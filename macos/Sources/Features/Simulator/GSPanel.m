@@ -49,7 +49,66 @@ static void markDevice(NSMenuItem *item, NSString *state) {
       [NSString stringWithFormat:@"%@, %@", item.title, state];
 }
 
+static const CGFloat panelWidth = 380;
+static const CGFloat terminalReserve = 240;
+
+static CGFloat clampWidth(CGFloat width) {
+  return MAX(panelWidth, MIN(2 * panelWidth, width));
+}
+
+// Keep the top of a zoomed phone visible when the document grows.
+@interface GSPhoneDocument : NSView
+@end
+@implementation GSPhoneDocument
+- (BOOL)isFlipped {
+  return YES;
+}
+@end
+
+@interface GSPanelDivider : NSView
+@property(nonatomic, copy) void (^resize)(CGFloat width, BOOL finished);
+@end
+
+@implementation GSPanelDivider {
+  CGFloat origin, initialWidth;
+}
+- (BOOL)mouseDownCanMoveWindow {
+  return NO;
+}
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+  return YES;
+}
+- (void)resetCursorRects {
+  [self addCursorRect:self.bounds cursor:NSCursor.resizeLeftRightCursor];
+}
+- (void)drawRect:(NSRect)dirty {
+  [NSColor.separatorColor setFill];
+  NSRectFill(NSMakeRect(0, 0, 1, NSHeight(self.bounds)));
+  [NSColor.tertiaryLabelColor setFill];
+  [[NSBezierPath
+      bezierPathWithRoundedRect:NSMakeRect(3, NSMidY(self.bounds) - 18, 3, 36)
+                        xRadius:1.5
+                        yRadius:1.5] fill];
+}
+- (void)mouseDown:(NSEvent *)event {
+  origin = event.locationInWindow.x;
+  initialWidth = NSWidth(self.superview.bounds);
+  if (event.clickCount == 2) {
+    initialWidth = panelWidth;
+    self.resize(panelWidth, YES);
+  }
+}
+- (void)mouseDragged:(NSEvent *)event {
+  self.resize(initialWidth + origin - event.locationInWindow.x, NO);
+}
+- (void)mouseUp:(NSEvent *)event {
+  self.resize(initialWidth + origin - event.locationInWindow.x, YES);
+}
+@end
+
 @implementation GSPanel {
+  GSPanelDivider *divider;
+  NSScrollView *viewport;
   NSPopUpButton *picker;
   NSButton *closeButton, *homeButton, *retry, *powerButton;
   NSTextField *status;
@@ -65,6 +124,20 @@ static void markDevice(NSMenuItem *item, NSString *state) {
   self.wantsLayer = YES;
   self.layer.backgroundColor = [NSColor colorWithWhite:.075 alpha:1].CGColor;
   self.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+  divider = [GSPanelDivider new];
+  divider.toolTip = @"Drag to resize the simulator. Double-click to reset.";
+  __weak GSPanel *weak = self;
+  divider.resize = ^(CGFloat width, BOOL finished) {
+    [weak resizePanel:width finished:finished];
+  };
+  [self addSubview:divider];
+  viewport = [NSScrollView new];
+  viewport.drawsBackground = NO;
+  viewport.documentView = [GSPhoneDocument new];
+  viewport.hasVerticalScroller = YES;
+  viewport.autohidesScrollers = YES;
+  viewport.hidden = YES;
+  [self addSubview:viewport];
   picker = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
   picker.target = self;
   picker.action = @selector(selectPhone:);
@@ -132,14 +205,25 @@ static void markDevice(NSMenuItem *item, NSString *state) {
     return;
   collapsed = [self.widthAnchor constraintEqualToConstant:0];
   collapsed.active = self.hidden;
-  ideal = [self.widthAnchor constraintEqualToConstant:380];
-  ideal.priority = 900;
+  ideal = [self.widthAnchor constraintEqualToConstant:panelWidth];
+  // Prefer the current window size over a saved width from a larger display.
+  ideal.priority = NSLayoutPriorityWindowSizeStayPut - 1;
   ideal.active = !self.hidden;
-  [NSLayoutConstraint activateConstraints:@[
-    [self.widthAnchor
-        constraintLessThanOrEqualToAnchor:self.superview.widthAnchor
-                               multiplier:0.48]
-  ]];
+  NSLayoutConstraint *room = [self.widthAnchor
+      constraintLessThanOrEqualToAnchor:self.superview.widthAnchor
+                               constant:-terminalReserve];
+  room.priority = 950;
+  room.active = YES;
+  [self.widthAnchor constraintGreaterThanOrEqualToConstant:0].active = YES;
+}
+- (void)resizePanel:(CGFloat)width finished:(BOOL)finished {
+  if (self.hidden || !scope)
+    return;
+  ideal.constant =
+      clampWidth(MIN(width, NSWidth(self.superview.bounds) - terminalReserve));
+  [self.superview layoutSubtreeIfNeeded];
+  if (finished)
+    [self save:YES device:self.settings[@"udid"]];
 }
 - (void)viewDidMoveToWindow {
   [super viewDidMoveToWindow];
@@ -154,6 +238,7 @@ static void markDevice(NSMenuItem *item, NSString *state) {
   [super layout];
   CGFloat width = NSWidth(self.bounds), height = NSHeight(self.bounds);
   CGFloat top = height - self.safeAreaInsets.top;
+  divider.frame = NSMakeRect(0, 0, 10, top);
   picker.frame = NSMakeRect(10, top - 36, MAX(10, width - 117), 26);
   powerButton.frame = NSMakeRect(width - 100, top - 36, 28, 26);
   homeButton.frame = NSMakeRect(width - 68, top - 36, 28, 26);
@@ -161,10 +246,24 @@ static void markDevice(NSMenuItem *item, NSString *state) {
   status.frame = NSMakeRect(16, height / 2 - 35, MAX(width - 32, 1), 50);
   retry.frame = NSMakeRect(width / 2 - 50, height / 2 - 76, 100, 30);
   if (screen && screen.aspectRatio > 0) {
-    CGFloat h = MAX(0, MIN(top - 56, (width - 20) / screen.aspectRatio));
+    // At the default width show the entire phone. Enlarge the actual
+    // Metal view beyond that, even on displays too short for a full phone.
+    CGFloat available = MAX(0, top - 56);
+    CGFloat base = MIN(available, (panelWidth - 20) / screen.aspectRatio);
+    CGFloat h = MAX(
+        0, MIN(base * width / panelWidth, (width - 20) / screen.aspectRatio));
     CGFloat w = h * screen.aspectRatio;
-    screen.frame = NSIntegralRect(
-        NSMakeRect((width - w) / 2, 10 + (top - 56 - h) / 2, w, h));
+    CGFloat visible = MIN(available, h);
+    viewport.frame = NSMakeRect(10, 10 + (available - visible) / 2,
+                                MAX(0, width - 20), visible);
+    if (w > viewport.contentSize.width) {
+      w = viewport.contentSize.width;
+      h = w / screen.aspectRatio;
+    }
+    NSView *document = viewport.documentView;
+    document.frame = NSMakeRect(0, 0, viewport.contentSize.width, h);
+    screen.frame = NSMakeRect((NSWidth(document.bounds) - w) / 2, 0, w, h);
+    [screen setNeedsDisplay:YES];
   }
 }
 - (void)workspaceChanged:(NSNotification *)note {
@@ -186,6 +285,7 @@ static void markDevice(NSMenuItem *item, NSString *state) {
   [screen stop];
   [screen removeFromSuperview];
   screen = nil;
+  viewport.hidden = YES;
   homeButton.enabled = NO;
   powerButton.enabled = NO;
 }
@@ -193,14 +293,18 @@ static void markDevice(NSMenuItem *item, NSString *state) {
   return [NSUserDefaults.standardUserDefaults dictionaryForKey:scope] ?: @{};
 }
 - (void)save:(BOOL)visible device:(NSString *)device {
-  [NSUserDefaults.standardUserDefaults
-      setObject:@{@"visible" : @(visible), @"udid" : device ?: @""}
-         forKey:scope];
+  [NSUserDefaults.standardUserDefaults setObject:@{
+    @"visible" : @(visible),
+    @"udid" : device ?: @"",
+    @"width" : @(ideal.constant)
+  }
+                                          forKey:scope];
 }
 - (void)restore {
   if (!self.window)
     return;
   scope = GSWorkspace.shared.key ?: @"sim.v1.standalone";
+  ideal.constant = clampWidth([self.settings[@"width"] doubleValue]);
   self.hidden = ![self.settings[@"visible"] boolValue];
   collapsed.active = self.hidden;
   ideal.active = !self.hidden;
@@ -352,7 +456,9 @@ static void markDevice(NSMenuItem *item, NSString *state) {
       panel->status.stringValue = @"";
       panel->screen = view;
       panel->homeButton.enabled = YES;
-      [panel addSubview:view];
+      [panel->viewport.documentView addSubview:view];
+      panel->viewport.hidden = NO;
+      [panel->viewport.contentView scrollToPoint:NSZeroPoint];
       panel.needsLayout = YES;
     });
   });
