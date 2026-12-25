@@ -26,6 +26,15 @@ private final class ResourceRow: NSView {
 
     override func layout() {
         super.layout()
+        if bounds.width < 160 {
+            let right = bounds.width - 2
+            let shared = name.stringValue == "Shared"
+            let left: CGFloat = shared ? 39 : 24
+            name.frame = NSRect(x: 2, y: 7, width: shared ? 41 : left - 2, height: 15)
+            cpu.frame = NSRect(x: left, y: 7, width: max(0, right - 38 - left), height: 15)
+            memory.frame = NSRect(x: right - 38, y: 7, width: 38, height: 15)
+            return
+        }
         let right = bounds.width - 6
         name.frame = NSRect(x: 6, y: 7, width: max(0, right - 116), height: 15)
         cpu.frame = NSRect(x: right - 110, y: 7, width: 54, height: 15)
@@ -39,12 +48,18 @@ private final class ResourceRow: NSView {
         name.textColor = row.focused ? .labelColor : .secondaryLabelColor
         name.font = .monospacedSystemFont(ofSize: 11, weight: row.focused ? .semibold : .regular)
         cpu.stringValue = warmingUp ? "—" : row.usage.cpu
-        memory.stringValue = String(row.usage.megabytes)
+        memory.stringValue = row.usage.gigabytes
+        if shared && !expanded { name.font = .systemFont(ofSize: 9) }
+        let cpuSize: CGFloat = !expanded && shared ? (cpu.stringValue.count > 5 ? 8 : 10) : 11
+        cpu.font = .monospacedDigitSystemFont(ofSize: cpuSize, weight: .regular)
+        let memorySize: CGFloat = !expanded && memory.stringValue.count > 5 ? 9 : 11
+        memory.font = .monospacedDigitSystemFont(ofSize: memorySize, weight: .regular)
+        needsLayout = true
         let background = row.focused ? NSColor.controlAccentColor.withAlphaComponent(0.20) : .clear
         layer?.backgroundColor = background.cgColor
         let detail = shared ? "GhosttySim, Herdr and unassigned helpers" : title
-        toolTip = "\(detail) · \(row.usage.count) processes"
-        setAccessibilityLabel("\(detail), CPU \(cpu.stringValue), RAM \(memory.stringValue) MB")
+        toolTip = "\(detail) · \(row.usage.count) processes · \(memory.stringValue) GB"
+        setAccessibilityLabel("\(detail), CPU \(cpu.stringValue), RAM \(memory.stringValue) GB")
     }
 }
 
@@ -93,7 +108,7 @@ final class ResourceSidebar: NSView {
         widthAnchor.constraint(greaterThanOrEqualToConstant: 0).isActive = true
         addSubview(glass)
         header.cpu.stringValue = "CPU"
-        header.memory.stringValue = "RAM MB"
+        header.memory.stringValue = "RAM"
         header.cpu.textColor = .secondaryLabelColor
         header.memory.textColor = .secondaryLabelColor
         header.name.textColor = .secondaryLabelColor
@@ -151,7 +166,7 @@ final class ResourceSidebar: NSView {
     }
 
     private func updateWidth() {
-        let width: CGFloat = isHidden ? 0 : (expanded ? 320 : 192)
+        let width: CGFloat = isHidden ? 0 : (expanded ? 320 : 134)
         sidebarWidth.constant = width
         widthChanged?(width)
         let hint = expanded ? "Hide workspace titles" : "Show workspace titles"
@@ -198,7 +213,7 @@ final class ResourceSidebar: NSView {
         let total = report.total
         let cpu = report.warmingUp ? "—" : total.cpu
         let suffix = report.partial ? "  (partial)" : ""
-        totals.stringValue = "CPU \(cpu)    RAM \(total.megabytes) MB" + suffix
+        totals.stringValue = "CPU \(cpu)    RAM \(total.gigabytes) GB" + suffix
         totals.toolTip = "GhosttySim + Herdr · \(total.count) processes\n100% CPU = one core · RAM = physical footprint"
     }
 }

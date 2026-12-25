@@ -12,6 +12,7 @@ struct ResourceReport: Sendable {
                  count: lhs.count + rhs.count)
         }
 
+        var gigabytes: String { String(format: "%.3f", Double(megabytes) / 1000) }
         var cpu: String { "\(tenths / 10).\(tenths % 10)%" }
     }
 

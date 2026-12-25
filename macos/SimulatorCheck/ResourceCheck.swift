@@ -57,7 +57,7 @@ struct ResourceCheck {
         precondition(report.total == .init(tenths: 1172, megabytes: 2631, count: 19))
         sidebar.display(report)
         footer.display([.init("5h", "75%", percent: 75), .init("Weekly", "42%", percent: 42)])
-        precondition(footer.totals.stringValue == "CPU 117.2%    RAM 2631 MB")
+        precondition(footer.totals.stringValue == "CPU 117.2%    RAM 2.631 GB")
         func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
         let toggle = views(sidebar).compactMap { $0 as? NSButton }.first { $0.toolTip?.contains("workspace titles") == true }!
         func check(_ name: String) throws {
@@ -68,7 +68,7 @@ struct ResourceCheck {
             let fields = labels.map(\.stringValue)
             let shared = labels.first { $0.stringValue == "Shared" }!
             precondition(shared.frame.width >= shared.intrinsicContentSize.width)
-            precondition(fields.contains("Shared") && fields.contains("102.3%") && fields.contains("2058"))
+            precondition(fields.contains("Shared") && fields.contains("102.3%") && fields.contains("2.058") && fields.contains("0.005"))
             if let folder = ProcessInfo.processInfo.environment["RESOURCE_PREVIEW"],
                let bitmap = root.bitmapImageRepForCachingDisplay(in: root.bounds) {
                 root.cacheDisplay(in: root.bounds, to: bitmap)
@@ -77,9 +77,10 @@ struct ResourceCheck {
         }
         try check("compact")
         let small = sidebar.frame.width
+        precondition(small == 134)
         toggle.performClick(nil)
         try check("expanded")
-        precondition(sidebar.frame.width > small)
+        precondition(sidebar.frame.width == 320)
         window.setContentSize(NSSize(width: 560, height: 330))
         try check("narrow")
         precondition(footer.frame.height == 56)
