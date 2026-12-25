@@ -5,9 +5,27 @@ final class WorkspaceNotes: NSObject {
     struct Record: Codable {
         var id = UUID()
         var checkout: String
-        var visible = false
-        var width: CGFloat = 380
+        // Old per-workspace values are read only for migration.
+        var visible: Bool?
+        var width: CGFloat?
         var scroll: CGFloat = 0
+    }
+
+    struct Layout: Codable, Equatable {
+        var visible: Bool
+        var width: CGFloat
+    }
+
+    func layout(for sidebarKey: String, seed: Record) -> Layout {
+        if let data = defaults.data(forKey: sidebarKey + ".notes"),
+           let layout = try? JSONDecoder().decode(Layout.self, from: data) {
+            return layout
+        }
+        return Layout(visible: seed.visible ?? false, width: seed.width ?? 380)
+    }
+
+    func saveLayout(_ layout: Layout, for sidebarKey: String) {
+        if let data = try? JSONEncoder().encode(layout) { defaults.set(data, forKey: sidebarKey + ".notes") }
     }
 
     static let shared = WorkspaceNotes()

@@ -75,7 +75,8 @@ final class WorkspaceSidebar: NSView {
         let workspace = GSWorkspace.shared!
         let key: String? = herdr ? workspace.key : nil
         let checkout = workspace.checkout ?? ""
-        notes.bind(key: key, checkout: checkout, label: workspace.workspaceLabel ?? "Notes")
+        notes.bind(key: key, sidebarKey: workspace.sidebarKey, checkout: checkout,
+                   label: workspace.workspaceLabel ?? "Notes")
         if openedForRun && !notes.isHidden {
             // gsim run requested a simulator while the Notes tab was selected.
             notes.setVisible(false)

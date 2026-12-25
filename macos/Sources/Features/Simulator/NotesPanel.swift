@@ -27,6 +27,14 @@ final class NotesPanel: NSView, NSTextViewDelegate {
     private let divider = NoteDivider()
     private let history = UndoManager()
     private var scope: String?
+    private var sidebarKey: String?
+    private var preference: WorkspaceNotes.Layout? {
+        didSet {
+            if let sidebarKey, let preference, preference != oldValue {
+                store.saveLayout(preference, for: sidebarKey)
+            }
+        }
+    }
     private var record: WorkspaceNotes.Record?
     private var dirty = false
     private var restoreOffset: CGFloat?
@@ -35,8 +43,8 @@ final class NotesPanel: NSView, NSTextViewDelegate {
         return view
     }()
     var returnFocus: (() -> Void)?
-    var preferredWidth: CGFloat { record?.width ?? 380 }
-    var requested: Bool { record?.visible == true }
+    var preferredWidth: CGFloat { preference?.width ?? 380 }
+    var requested: Bool { preference?.visible == true }
     var available: Bool { record != nil }
     var editing: Bool { window?.firstResponder === editor }
     private lazy var collapsed = widthAnchor.constraint(equalToConstant: 0)
@@ -72,9 +80,8 @@ final class NotesPanel: NSView, NSTextViewDelegate {
         divider.toolTip = "Drag to resize Notes. Double-click to reset."
         divider.resize = { [weak self] value in
             guard let self else { return }
-            self.record?.width = min(700, max(280, value))
+            self.preference?.width = min(700, max(280, value))
             self.width.constant = self.preferredWidth
-            self.remember()
         }
         addSubview(divider)
         NotificationCenter.default.addObserver(self, selector: #selector(flush),
@@ -103,7 +110,7 @@ final class NotesPanel: NSView, NSTextViewDelegate {
         }
     }
 
-    func bind(key: String?, checkout: String, label: String) {
+    func bind(key: String?, sidebarKey: String?, checkout: String, label: String) {
         if key == scope && (checkout.isEmpty || record?.checkout == checkout) { return }
         flush()
         if editing {
@@ -114,6 +121,8 @@ final class NotesPanel: NSView, NSTextViewDelegate {
         history.removeAllActions()
         scope = key
         record = key.map { store.record(for: $0, checkout: checkout) }
+        self.sidebarKey = sidebarKey
+        preference = sidebarKey.flatMap { key in record.map { store.layout(for: key, seed: $0) } }
         title.stringValue = label
         editor.isEditable = false
         editor.textStorage?.setAttributedString(NSAttributedString(string: ""))
@@ -146,8 +155,7 @@ final class NotesPanel: NSView, NSTextViewDelegate {
         width.constant = preferredWidth
         width.isActive = visible
         if rememberChoice && requested != visible {
-            record?.visible = visible
-            remember()
+            preference?.visible = visible
         }
     }
 

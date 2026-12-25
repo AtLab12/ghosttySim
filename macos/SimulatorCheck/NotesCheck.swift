@@ -11,7 +11,11 @@ struct NotesCheck {
         let defaults = UserDefaults(suiteName: session)!
         let first = "sim.v1.\(session).w1"
         let second = "sim.v1.\(session).w2"
+        let layoutKey = "GhosttySim.sidebar.v1.\(session).simulator"
+        UserDefaults.standard.set(["width": 470, "visible": false, "udid": "first"], forKey: first)
+        UserDefaults.standard.set(["width": 620, "visible": true, "udid": "second"], forKey: second)
         defer {
+            UserDefaults.standard.removeObject(forKey: layoutKey)
             defaults.removePersistentDomain(forName: session)
             UserDefaults.standard.removeObject(forKey: first)
             UserDefaults.standard.removeObject(forKey: second)
@@ -23,6 +27,10 @@ struct NotesCheck {
                               styleMask: [.titled], backing: .buffered, defer: false)
         defer { withExtendedLifetime(window) {} }
         let root = window.contentView!
+        let oldRecord: [String: Any] = ["id": UUID().uuidString, "checkout": "main", "width": 420,
+                                         "visible": true, "scroll": 0]
+        defaults.set(try JSONSerialization.data(withJSONObject: [first: oldRecord]),
+                     forKey: "GhosttySim.workspaceNotes.v1")
         let store = WorkspaceNotes(defaults: defaults, folder: folder)
         let panel = GSPanel(frame: .zero)
         let sidebar = WorkspaceSidebar(simulator: panel, store: store)
@@ -36,6 +44,18 @@ struct NotesCheck {
             NotificationCenter.default.post(name: Notification.Name("GSWorkspaceChanged"), object: workspace)
             root.layoutSubtreeIfNeeded()
         }
+        func resize(_ view: NSView, by delta: CGFloat) {
+            let divider = view.subviews.first { $0.toolTip?.contains("Drag to resize") == true }!
+            func mouse(_ type: NSEvent.EventType, _ x: CGFloat) -> NSEvent {
+                NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: 200), modifierFlags: [],
+                                   timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                   eventNumber: 0, clickCount: 1, pressure: 1)!
+            }
+            divider.mouseDown(with: mouse(.leftMouseDown, 600))
+            divider.mouseDragged(with: mouse(.leftMouseDragged, 600 - delta))
+            if view === panel { divider.mouseUp(with: mouse(.leftMouseUp, 600 - delta)) }
+            root.layoutSubtreeIfNeeded()
+        }
         select(first, "main")
         root.addSubview(terminal)
         root.addSubview(panel)
@@ -43,9 +63,8 @@ struct NotesCheck {
         sidebar.attach(to: root, terminal: terminal)
         precondition(!sidebar.toggleNotes())
         sidebar.setHerdr(true)
-        precondition(sidebar.toggleNotes())
         root.layoutSubtreeIfNeeded()
-        precondition(panel.isHidden && !notes.isHidden && notes.frame.width == 380)
+        precondition(panel.isHidden && !notes.isHidden && notes.frame.width == 420)
         let editor = notes.editor
         editor.insertText("First", replacementRange: editor.selectedRange())
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
@@ -78,14 +97,16 @@ struct NotesCheck {
         }
         checkFormatting()
         select(second, "leaf")
-        precondition(notes.isHidden && editor.string.isEmpty && editor.undoManager?.canUndo != true)
-        precondition(sidebar.toggleNotes())
+        precondition(!notes.isHidden && panel.isHidden && editor.string.isEmpty && editor.undoManager?.canUndo != true)
+        resize(notes, by: -100)
+        precondition(notes.frame.width == 320)
         editor.insertText("Leaf", replacementRange: editor.selectedRange())
         select(first, "main")
         precondition(editor.string == "First" && isBold())
         checkFormatting()
+        precondition(notes.frame.width == 320)
         if let output = ProcessInfo.processInfo.environment["NOTES_PREVIEW"] {
-            let rect = NSRect(x: 1020, y: 0, width: 380, height: 720)
+            let rect = sidebar.frame.union(notes.frame)
             if let rep = root.bitmapImageRepForCachingDisplay(in: rect) {
                 root.cacheDisplay(in: rect, to: rep)
                 try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: output))
@@ -95,8 +116,10 @@ struct NotesCheck {
         split.performClick(nil)
         root.layoutSubtreeIfNeeded()
         precondition(!panel.isHidden && !notes.isHidden && notes.frame.maxX == panel.frame.minX)
-        precondition(terminal.frame.maxX == notes.frame.minX && sidebar.frame.width == 760)
-        precondition(terminal.frame.width == 640 && notes.frame.maxY == sidebar.frame.minY)
+        precondition(terminal.frame.maxX == notes.frame.minX && sidebar.frame.width == 790)
+        precondition(terminal.frame.width == 610 && notes.frame.maxY == sidebar.frame.minY)
+        resize(panel, by: 45)
+        precondition(panel.frame.width == 515)
         window.setContentSize(NSSize(width: 800, height: 720))
         root.layoutSubtreeIfNeeded()
         precondition(notes.isHidden && !panel.isHidden && !split.isEnabled)
@@ -104,13 +127,19 @@ struct NotesCheck {
         root.layoutSubtreeIfNeeded()
         precondition(!notes.isHidden && !panel.isHidden)
         select(second, "leaf")
-        precondition(panel.isHidden && editor.string == "Leaf")
+        precondition(!panel.isHidden && !notes.isHidden && editor.string == "Leaf")
+        precondition(panel.frame.width == 515 && notes.frame.width == 320)
+        precondition((panel.value(forKey: "settings") as? [String: Any])?["udid"] as? String == "second")
         select(first, "main")
         precondition(!panel.isHidden && !notes.isHidden)
+        precondition((panel.value(forKey: "settings") as? [String: Any])?["udid"] as? String == "first")
         let tabs = sidebar.subviews.compactMap { $0 as? NSSegmentedControl }.first!
         tabs.selectedSegment = 1
         tabs.sendAction(tabs.action!, to: tabs.target)
         precondition(!panel.isHidden && notes.isHidden)
+        select(second, "leaf")
+        precondition(!panel.isHidden && notes.isHidden && panel.frame.width == 515 && tabs.selectedSegment == 1)
+        select(first, "main")
         tabs.selectedSegment = 0
         tabs.sendAction(tabs.action!, to: tabs.target)
         precondition(panel.isHidden && !notes.isHidden)
@@ -123,12 +152,17 @@ struct NotesCheck {
         select(first, "main")
         precondition(editor.string == "First")
         let restored = WorkspaceNotes(defaults: defaults, folder: folder)
+        let layout = restored.layout(for: workspace.sidebarKey, seed: restored.record(for: second, checkout: "leaf"))
+        precondition(layout.visible && layout.width == 320)
         let persisted = try restored.load(restored.record(for: second, checkout: "leaf").id)
         precondition(persisted.string == "Leaf")
         NotificationCenter.default.post(name: Notification.Name("GSWorkspaceRoster"), object: workspace,
                                         userInfo: ["session": session, "live": [first: "main"], "closed": second])
         select(second, "leaf")
-        precondition(editor.string.isEmpty && !notes.requested)
-        print("PASS rich text, undo isolation, split, tabs, workspace restoration, reconnect and cleanup")
+        precondition(editor.string.isEmpty && notes.requested && notes.frame.width == 320)
+        precondition(sidebar.toggleNotes())
+        select(first, "main")
+        precondition(sidebar.isHidden && notes.isHidden && panel.isHidden)
+        print("PASS shared layout, divider widths, device isolation, rich text, undo isolation, split, tabs, workspace restoration, reconnect and cleanup")
     }
 }
