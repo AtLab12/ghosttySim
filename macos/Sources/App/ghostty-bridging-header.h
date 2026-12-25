@@ -4,3 +4,4 @@
 #import "VibrantLayer.h"
 
 #import "../Features/Simulator/GSPanel.h"
+#import "../Features/Simulator/GSWorkspace.h"

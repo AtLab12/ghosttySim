@@ -57,30 +57,52 @@ static NSDictionary *readMessage(FILE *file) {
 - (NSString *)keyForID:(NSString *)identifier {
   return [NSString stringWithFormat:@"sim.v1.%@.%@", _path, identifier];
 }
-- (void)selectID:(NSString *)identifier {
-  NSString *key = identifier ? [self keyForID:identifier] : nil;
-  dispatch_async(dispatch_get_main_queue(), ^{
-    if (self->_key == key || [self->_key isEqual:key])
+- (void)publish:(NSArray *)rows closed:(NSString *)closed {
+  NSMutableDictionary *live = [NSMutableDictionary dictionary];
+  NSString *focused = nil, *label = nil;
+  for (NSDictionary *row in rows) {
+    NSString *identifier = row[@"workspace_id"];
+    if (![identifier isKindOfClass:NSString.class] || !identifier.length)
       return;
-    self->_key = key;
-    [[NSNotificationCenter defaultCenter]
-        postNotificationName:@"GSWorkspaceChanged"
-                      object:self];
+    NSString *key = [self keyForID:identifier];
+    NSDictionary *tree = row[@"worktree"];
+    NSString *path = [tree isKindOfClass:NSDictionary.class] ? tree[@"checkout_path"] : nil;
+    live[key] = [path isKindOfClass:NSString.class] ? path : @"";
+    if ([row[@"focused"] boolValue]) {
+      focused = key;
+      label = [row[@"label"] isKindOfClass:NSString.class] ? row[@"label"] : identifier;
+    }
+  }
+  dispatch_async(dispatch_get_main_queue(), ^{
+    NSString *checkout = focused ? live[focused] : nil;
+    BOOL changed = !((self->_key == focused || [self->_key isEqual:focused]) &&
+                     (self->_checkout == checkout || [self->_checkout isEqual:checkout]));
+    self->_key = focused;
+    self->_checkout = checkout;
+    self->_workspaceLabel = label;
+    if (closed)
+      [NSUserDefaults.standardUserDefaults removeObjectForKey:closed];
+    if (changed)
+      [NSNotificationCenter.defaultCenter postNotificationName:@"GSWorkspaceChanged" object:self];
+    // Only reconcile after a successful list, never on a socket disconnect.
+    if (rows || closed)
+      [NSNotificationCenter.defaultCenter postNotificationName:@"GSWorkspaceRoster" object:self
+          userInfo:@{@"session": self->_path, @"live": rows ? live : NSNull.null,
+                     @"closed": closed ?: @""}];
   });
 }
-- (BOOL)snapshot {
+- (BOOL)snapshot:(NSString *)closed {
   FILE *query = request(
       _path, @"{\"id\":\"list\",\"method\":\"workspace.list\",\"params\":{}}");
   NSArray *rows = readMessage(query)[@"result"][@"workspaces"];
   if (query)
     fclose(query);
-  if (![rows isKindOfClass:NSArray.class])
+  if (![rows isKindOfClass:NSArray.class]) {
+    if (closed)
+      [self publish:nil closed:closed];
     return NO;
-  NSString *focused = nil;
-  for (NSDictionary *row in rows)
-    if ([row[@"focused"] boolValue])
-      focused = row[@"workspace_id"];
-  [self selectID:focused];
+  }
+  [self publish:rows closed:closed];
   return YES;
 }
 - (void)watch {
@@ -91,7 +113,7 @@ static NSDictionary *readMessage(FILE *file) {
              @"\"workspace.closed\"},{\"type\":\"workspace.created\"}]}}");
   if (!events)
     return;
-  if (readMessage(events)[@"result"] && [self snapshot]) {
+  if (readMessage(events)[@"result"] && [self snapshot:nil]) {
     struct timeval forever = {0, 0};
     setsockopt(fileno(events), SOL_SOCKET, SO_RCVTIMEO, &forever,
                sizeof(forever));
@@ -102,18 +124,10 @@ static NSDictionary *readMessage(FILE *file) {
           break;
         NSDictionary *data = msg[@"data"];
         NSString *identifier = data[@"workspace_id"];
-        if ([msg[@"event"] isEqual:@"workspace_focused"] && identifier) {
-          [self selectID:identifier];
-        } else if ([msg[@"event"] isEqual:@"workspace_closed"] && identifier) {
-          NSString *key = [self keyForID:identifier];
-          dispatch_async(dispatch_get_main_queue(), ^{
-            [NSUserDefaults.standardUserDefaults removeObjectForKey:key];
-          });
-          if (![self snapshot])
-            break;
-        } else if ([data[@"workspace"][@"focused"] boolValue]) {
-          [self selectID:data[@"workspace"][@"workspace_id"]];
-        }
+        NSString *closed = [msg[@"event"] isEqual:@"workspace_closed"] && identifier
+            ? [self keyForID:identifier] : nil;
+        if (![self snapshot:closed])
+          break;
       }
   }
   fclose(events);
@@ -136,7 +150,7 @@ static NSDictionary *readMessage(FILE *file) {
     while (YES)
       @autoreleasepool {
         [self watch];
-        [self selectID:nil];
+        [self publish:nil closed:nil];
         [NSThread sleepForTimeInterval:1];
       }
   });
