@@ -30,8 +30,11 @@ struct CodexUsage: Decodable {
         let value: String
         let detail: String
         let percent: Int?
+        let showsProgress: Bool
 
-        init(_ title: String, _ value: String, percent: Int? = nil, reset: TimeInterval? = nil) {
+        init(_ title: String, _ value: String, percent: Int? = nil, reset: TimeInterval? = nil,
+             showsProgress: Bool = false) {
+            self.showsProgress = showsProgress
             self.title = title
             self.value = value
             self.percent = percent
@@ -43,6 +46,20 @@ struct CodexUsage: Decodable {
         }
     }
 
+    struct TokenBudget: Decodable {
+        let tokenBudget: Int64
+        let tokensUsed: Int64
+
+        func reading(reset: TimeInterval? = nil) -> Reading? {
+            guard tokenBudget > 0, tokensUsed >= 0 else { return nil }
+            let remaining = max(0, tokenBudget - tokensUsed)
+            let percent = Int((Double(remaining) / Double(tokenBudget) * 100).rounded())
+            let count = remaining.formatted(.number.locale(Locale(identifier: "en_US")))
+            return Reading("Tokens", "\(count) tokens · \(percent)%", percent: percent,
+                           reset: reset, showsProgress: true)
+        }
+    }
+
     let rateLimits: Bucket?
     let rateLimitsByLimitId: [String: Bucket]?
     let ordinaryUsageAllowed: Bool?
@@ -51,7 +68,14 @@ struct CodexUsage: Decodable {
         let legacy = rateLimits?.limitId == nil || rateLimits?.limitId == "codex" ? rateLimits : nil
         guard let bucket = rateLimitsByLimitId?["codex"] ?? legacy else { return [] }
         var values: [Reading] = []
-        if bucket.spendControlReached == true {
+        if let budget = bucket.individualLimit, ["token", "tokens"].contains(budget.unit?.lowercased() ?? ""),
+           let cap = Int64(budget.limit), let used = Int64(budget.used),
+           let reading = TokenBudget(tokenBudget: cap, tokensUsed: used).reading(reset: budget.resetsAt) {
+            values.append(reading)
+            if bucket.spendControlReached == true && used < cap {
+                values.append(Reading("Budget", "Limit reached", percent: 0))
+            }
+        } else if bucket.spendControlReached == true {
             values.append(Reading("Budget", "Limit reached", percent: 0))
         } else if let budget = bucket.individualLimit {
             if budget.limit.lowercased() == "unlimited" {
@@ -135,7 +159,23 @@ enum CodexUsageReader {
         return nil
     }
 
+    static func tokenSnapshot(at path: String) throws -> CodexUsage.Reading {
+        guard path.hasPrefix("/") else { throw Failure.unavailable }
+        let url = URL(fileURLWithPath: path)
+        let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey])
+        guard info.isRegularFile == true, let size = info.fileSize, size <= 4096,
+              let modified = info.contentModificationDate, abs(modified.timeIntervalSinceNow) <= 300,
+              let reading = try JSONDecoder().decode(CodexUsage.TokenBudget.self, from: Data(contentsOf: url)).reading()
+        else { throw Failure.unavailable }
+        return reading
+    }
+
     static func read() async throws -> [CodexUsage.Reading] {
+        // Optional company-managed snapshot. Never infer account tokens from
+        // a thread's context window, credits or time-based rate limits.
+        if let path = UserDefaults.standard.string(forKey: "GsimTokenBudgetPath") {
+            return [try tokenSnapshot(at: path)]
+        }
         guard let url = executable() else { throw Failure.missingClient }
         let process = Process()
         let input = Pipe()

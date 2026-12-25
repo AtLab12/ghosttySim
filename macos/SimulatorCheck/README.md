@@ -58,6 +58,10 @@ The footer spans the window whenever any terminal split has a foreground process
 
 The footer uses the Codex app-server `account/rateLimits/read` request over standard input and output. It does not read auth files, session history or prompts. It shows remaining percentages for reported windows. Individual company spending caps use the reported remaining percentage and the difference between the cap and amount used in USD or credits. Mixed limits use a compact display with details on hover. A shared organization pool or an undisclosed limit cannot be inferred from a credit balance. Sign in to Codex with the account you want to monitor.
 
+The token meter shows remaining tokens and the percentage left. The current Codex account schema supports credits and USD. GhosttySim also accepts an explicit individual limit in `token` or `tokens` units. It never converts credits, time windows or per-goal counts to account tokens.
+
+For a company token budget, a trusted local exporter can write a JSON file such as `{"tokenBudget":1000000,"tokensUsed":250000}` with the total allowance and cumulative usage. Refresh the file at least once every five minutes. Run `defaults write dev.atlab12.ghosttysim GsimTokenBudgetPath -string "/absolute/path/to/budget.json"` and restart GhosttySim to use that file instead of account polling. The footer reads it every 30 seconds. Missing, stale or invalid files show unavailable. Run `defaults delete dev.atlab12.ghosttysim GsimTokenBudgetPath` and restart to restore normal account polling.
+
 The default lookup checks the bundled ChatGPT/Codex clients, Homebrew, ~/.local/bin and nvm. To choose another installation, run `defaults write dev.atlab12.ghosttysim GsimCodexPath -string "$(command -v codex)"` from a shell where codex resolves to an absolute executable path, then restart GhosttySim. Remove the override with `defaults delete dev.atlab12.ghosttysim GsimCodexPath`.
 
 For the offscreen check, pass the PID of a local Herdr process with a signed-in Codex client. Omit the argument for the offline fixtures.

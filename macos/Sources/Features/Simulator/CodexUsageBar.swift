@@ -8,6 +8,8 @@ final class CodexUsageBar: NSView {
     private let popover = NSPopover()
     private let label = NSTextField(labelWithString: "")
     private let refresh = NSButton()
+    private let progress = NSProgressIndicator()
+    private lazy var progressWidth = progress.widthAnchor.constraint(equalToConstant: 0)
     private lazy var height = heightAnchor.constraint(equalToConstant: 0)
     private var monitor: Task<Void, Never>?
     private var request: Task<Void, Never>?
@@ -80,6 +82,13 @@ final class CodexUsageBar: NSView {
         notes.toolTip = "Local GhosttySim notes"
         notes.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(notes)
+        progress.style = .bar
+        progress.controlSize = .small
+        progress.isIndeterminate = false
+        progress.isHidden = true
+        progress.maxValue = 100
+        progress.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(progress)
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -95,7 +104,10 @@ final class CodexUsageBar: NSView {
         NSLayoutConstraint.activate([
             notes.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor, constant: 8),
             notes.centerYAnchor.constraint(equalTo: content.centerYAnchor),
-            label.leadingAnchor.constraint(equalTo: notes.trailingAnchor, constant: 16),
+            progress.leadingAnchor.constraint(equalTo: notes.trailingAnchor, constant: 8),
+            progress.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            progressWidth,
+            label.leadingAnchor.constraint(equalTo: progress.trailingAnchor, constant: 8),
             label.centerYAnchor.constraint(equalTo: content.centerYAnchor),
             label.trailingAnchor.constraint(equalTo: refresh.leadingAnchor, constant: -4),
             refresh.centerYAnchor.constraint(equalTo: content.centerYAnchor),
@@ -173,6 +185,12 @@ final class CodexUsageBar: NSView {
     }
 
     func display(_ readings: [CodexUsage.Reading], message: String = "") {
+        let budget = readings.first(where: { $0.showsProgress })
+        progress.isHidden = budget == nil
+        progressWidth.constant = budget == nil ? 0 : 56
+        progress.doubleValue = Double(budget?.percent ?? 0)
+        progress.setAccessibilityLabel(budget?.detail)
+        progress.toolTip = budget?.detail
         let line = NSMutableAttributedString()
         func append(_ text: String, _ color: NSColor, bold: Bool = false) {
             line.append(NSAttributedString(string: text, attributes: [
@@ -187,6 +205,11 @@ final class CodexUsageBar: NSView {
             let compact = readings.map { $0.title.count + $0.value.count + 3 }.reduce(0, +) > 36
             let shortTitles = ["Monthly": "Mo", "Weekly": "Wk"]
             for reading in readings {
+                if reading.showsProgress {
+                    let color: NSColor = (reading.percent ?? 100) <= 10 ? .systemOrange : .labelColor
+                    append("  " + reading.value, color, bold: true)
+                    continue
+                }
                 let title = compact ? shortTitles[reading.title] ?? reading.title : reading.title
                 append("  " + title + " ", .secondaryLabelColor)
                 let low = reading.percent.map { $0 <= 10 } ?? false

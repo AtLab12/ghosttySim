@@ -19,6 +19,22 @@ struct CodexUsageCheck {
          "secondary":{"usedPercent":56,"windowDurationMins":10080,"resetsAt":1893456000}}}}
         """)
         precondition(plus.map(\.value) == ["74%", "44%"] && plus.last?.detail.contains("Resets") == true)
+        let tokens = try parse("""
+        {"rateLimits":{"individualLimit":{"unit":"tokens","limit":"1000000","used":"250000","remainingPercent":75}}}
+        """)
+        let empty = try parse("""
+        {"rateLimits":{"individualLimit":{"unit":"token","limit":"100","used":"102","remainingPercent":0},"spendControlReached":true}}
+        """)
+        precondition(tokens.first?.value == "750,000 tokens · 75%" && tokens.first?.showsProgress == true)
+        precondition(empty.first?.value == "0 tokens · 0%")
+        let snapshot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: snapshot) }
+        try Data(#"{"tokenBudget":1000000,"tokensUsed":250000}"#.utf8).write(to: snapshot)
+        let reading = try CodexUsageReader.tokenSnapshot(at: snapshot.path)
+        precondition(reading.value == tokens.first?.value)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -360)], ofItemAtPath: snapshot.path)
+        precondition((try? CodexUsageReader.tokenSnapshot(at: snapshot.path)) == nil)
+        precondition(CodexUsage.TokenBudget(tokenBudget: 0, tokensUsed: 0).reading() == nil)
         let usd = try parse("""
         {"rateLimits":{"individualLimit":{"unit":"usd","limit":"150.00","used":"22.55","remainingPercent":85}}}
         """)
@@ -42,6 +58,7 @@ struct CodexUsageCheck {
         _ = NSApplication.shared
         let window = TestWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 600),
                                 styleMask: [.titled], backing: .buffered, defer: false)
+        defer { withExtendedLifetime(window) {} }
         let root = window.contentView!
         let bar = CodexUsageBar(frame: .zero)
         let ownPID = Int(getpid())
@@ -84,9 +101,20 @@ struct CodexUsageCheck {
         }
         print("Live:", label.stringValue, label.frame)
         precondition(label.stringValue.contains("%"))
-        for fixture in [plus, usd, credits, uncapped, reached, unknown, usd + plus] {
+        func findProgress(_ view: NSView) -> NSProgressIndicator? {
+            if let progress = view as? NSProgressIndicator { return progress }
+            return view.subviews.compactMap(findProgress).first
+        }
+        let meter = findProgress(bar)!
+        for fixture in [tokens, empty, plus, usd, credits, uncapped, reached, unknown, usd + plus] {
             bar.display(fixture)
             root.layoutSubtreeIfNeeded()
+            if let budget = fixture.first, budget.showsProgress {
+                precondition(!meter.isHidden && meter.doubleValue == Double(budget.percent!))
+                precondition(label.stringValue.contains(budget.value))
+            } else {
+                precondition(meter.isHidden)
+            }
             precondition(label.intrinsicContentSize.width <= label.frame.width, label.stringValue)
         }
         bar.foregroundPIDs = { [ownPID] }
