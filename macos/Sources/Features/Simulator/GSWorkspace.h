@@ -7,5 +7,8 @@
 @property(nonatomic, readonly, copy) NSString *workspaceLabel;
 @property(nonatomic, readonly, copy) NSString *checkout;
 @property(nonatomic, readonly, copy) NSString *sidebarKey;
+@property(nonatomic, readonly, copy) NSString *socketPath;
++ (NSDictionary *)resourceSnapshotAtPath:(NSString *)path
+    NS_SWIFT_NAME(resourceSnapshot(at:));
 - (void)start;
 @end

@@ -3,7 +3,7 @@
 #import <sys/un.h>
 #import <unistd.h>
 
-static FILE *request(NSString *path, NSString *json) {
+static FILE *requestPeer(NSString *path, NSString *json, pid_t *peer) {
   struct sockaddr_un addr = {.sun_family = AF_UNIX};
   if (strlcpy(addr.sun_path, path.fileSystemRepresentation,
               sizeof(addr.sun_path)) >= sizeof(addr.sun_path))
@@ -16,6 +16,10 @@ static FILE *request(NSString *path, NSString *json) {
   struct timeval limit = {4, 0};
   setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
   if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+    if (peer) {
+      socklen_t size = sizeof(*peer);
+      getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, peer, &size);
+    }
     NSData *bytes = [[json stringByAppendingString:@"\n"]
         dataUsingEncoding:NSUTF8StringEncoding];
     if (write(fd, bytes.bytes, bytes.length) == (ssize_t)bytes.length) {
@@ -26,6 +30,10 @@ static FILE *request(NSString *path, NSString *json) {
   }
   close(fd);
   return NULL;
+}
+
+static FILE *request(NSString *path, NSString *json) {
+  return requestPeer(path, json, NULL);
 }
 
 static NSDictionary *readMessage(FILE *file) {
@@ -54,6 +62,69 @@ static NSDictionary *readMessage(FILE *file) {
   });
   return instance;
 }
+- (NSString *)socketPath {
+  return _path;
+}
+
+// One snapshot covers background tabs as well as the visible panes. Discard
+// command lines and terminal metadata before returning to the UI.
++ (NSDictionary *)resourceSnapshotAtPath:(NSString *)path {
+  pid_t server = 0;
+  FILE *query = requestPeer(path, @"{\"id\":\"stats\",\"method\":\"session.snapshot\",\"params\":{}}", &server);
+  if (!query)
+    return nil;
+  NSDictionary *snapshot = readMessage(query)[@"result"][@"snapshot"];
+  fclose(query);
+  NSArray *spaces = snapshot[@"workspaces"], *panes = snapshot[@"panes"];
+  if (![spaces isKindOfClass:NSArray.class] || ![panes isKindOfClass:NSArray.class])
+    return nil;
+
+  NSMutableArray *rows = [NSMutableArray array];
+  NSMutableDictionary *roots = [NSMutableDictionary dictionary];
+  for (NSDictionary *space in spaces) {
+    NSString *key = space[@"workspace_id"];
+    if (![key isKindOfClass:NSString.class])
+      return nil;
+    roots[key] = [NSMutableSet set];
+    [rows addObject:@{@"id": key, @"title": space[@"label"] ?: key,
+                      @"number": space[@"number"] ?: @0, @"focused": space[@"focused"] ?: @NO}];
+  }
+  BOOL partial = server <= 0;
+  for (NSDictionary *pane in panes) {
+    @autoreleasepool {
+      NSString *identifier = pane[@"pane_id"];
+      NSMutableSet *pids = roots[pane[@"workspace_id"]];
+      if (!identifier || !pids)
+        return nil;
+      NSDictionary *payload = @{@"id": @"stats", @"method": @"pane.process_info",
+                                @"params": @{@"pane_id": identifier}};
+      NSData *json = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+      FILE *file = request(path, [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]);
+      if (!file)
+        return nil;
+      NSDictionary *info = readMessage(file)[@"result"][@"process_info"];
+      fclose(file);
+      NSNumber *shell = info[@"shell_pid"];
+      if ([shell isKindOfClass:NSNumber.class] && shell.intValue > 0)
+        [pids addObject:shell];
+      else
+        partial = YES;
+      NSArray *foreground = info[@"foreground_processes"];
+      if ([foreground isKindOfClass:NSArray.class])
+        for (NSDictionary *process in foreground) {
+          NSNumber *pid = process[@"pid"];
+          if ([pid isKindOfClass:NSNumber.class] && pid.intValue > 0)
+            [pids addObject:pid];
+        }
+    }
+  }
+  NSMutableDictionary *owners = [NSMutableDictionary dictionary];
+  for (NSString *key in roots)
+    for (NSNumber *pid in roots[key])
+      owners[pid] = key;
+  return @{@"workspaces": rows, @"owners": owners, @"server": @(server), @"partial": @(partial)};
+}
+
 - (NSString *)sidebarKey {
   return _key ? [@"GhosttySim.sidebar.v1." stringByAppendingString:_path] : nil;
 }
