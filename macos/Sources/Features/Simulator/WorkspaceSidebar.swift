@@ -14,7 +14,10 @@ final class WorkspaceSidebar: NSView {
     private var herdr = false
     private var switching = false
     private var isSplit: Bool { !notes.isHidden && !simulator.isHidden }
-    private var canSplit: Bool { (superview?.bounds.width ?? 0) >= 900 }
+    var leftInset: CGFloat = 0 {
+        didSet { if leftInset != oldValue { resized() } }
+    }
+    private var canSplit: Bool { (superview?.bounds.width ?? 0) - leftInset >= 900 }
 
     init(simulator: GSPanel, store: WorkspaceNotes) {
         notes = NotesPanel(store: store)

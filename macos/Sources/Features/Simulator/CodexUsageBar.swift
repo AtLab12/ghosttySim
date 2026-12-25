@@ -4,6 +4,13 @@ import AppKit
 /// that a particular terminal is running a Herdr client.
 final class CodexUsageBar: NSView {
     var foregroundPIDs: (() -> [Int])?
+    let totals = NSTextField(labelWithString: "")
+    private var hasResources = false
+    private var stacked = false
+    private var glassHeight: NSLayoutConstraint?
+    private var centerOffsets: [NSLayoutConstraint] = []
+    private var totalCenter: NSLayoutConstraint?
+    private var totalLimit: NSLayoutConstraint?
     private let notes = NSButton()
     var toggleNotes: (() -> Void)?
     var herdrChanged: ((Bool) -> Void)?
@@ -19,8 +26,20 @@ final class CodexUsageBar: NSView {
     private var nextRead = Date.distantPast
     private var active = false
 
-    func install(in container: NSView, terminal: NSView, panel: NSView, notesPanel: NSView? = nil, header: NSView? = nil) {
+    func install(in container: NSView, terminal: NSView, panel: NSView, notesPanel: NSView? = nil,
+                 header: NSView? = nil, resources: NSView? = nil) {
         container.addSubview(self)
+        if let resources {
+            hasResources = true
+            totalLimit?.isActive = true
+            container.addSubview(resources)
+            resources.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                resources.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                resources.topAnchor.constraint(equalTo: container.topAnchor),
+                resources.bottomAnchor.constraint(equalTo: topAnchor),
+            ])
+        }
         panel.translatesAutoresizingMaskIntoConstraints = false
         terminal.translatesAutoresizingMaskIntoConstraints = false
         let first = notesPanel ?? panel
@@ -41,7 +60,7 @@ final class CodexUsageBar: NSView {
         }
         NSLayoutConstraint.activate([
             terminal.topAnchor.constraint(equalTo: container.topAnchor),
-            terminal.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            terminal.leadingAnchor.constraint(equalTo: resources?.trailingAnchor ?? container.leadingAnchor),
             terminal.bottomAnchor.constraint(equalTo: topAnchor),
             terminal.trailingAnchor.constraint(equalTo: first.leadingAnchor),
             panel.topAnchor.constraint(equalTo: header?.bottomAnchor ?? container.topAnchor),
@@ -91,8 +110,14 @@ final class CodexUsageBar: NSView {
             material.leadingAnchor.constraint(equalTo: leadingAnchor, constant: margin),
             inset,
             material.centerYAnchor.constraint(equalTo: centerYAnchor),
-            material.heightAnchor.constraint(equalToConstant: 36 - 2 * margin),
         ])
+        glassHeight = material.heightAnchor.constraint(equalToConstant: 36 - 2 * margin)
+        glassHeight?.isActive = true
+        totals.translatesAutoresizingMaskIntoConstraints = false
+        totals.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
+        totals.lineBreakMode = .byTruncatingTail
+        totals.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        content.addSubview(totals)
         notes.title = "Notes"
         notes.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
         notes.isBordered = false
@@ -120,16 +145,19 @@ final class CodexUsageBar: NSView {
         refresh.action = #selector(reload)
         refresh.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(refresh)
+        centerOffsets = [notes, progress, label, refresh].map { $0.centerYAnchor.constraint(equalTo: content.centerYAnchor) }
+        NSLayoutConstraint.activate(centerOffsets)
+        totalCenter = totals.centerYAnchor.constraint(equalTo: content.centerYAnchor)
+        totalCenter?.isActive = true
+        totalLimit = totals.trailingAnchor.constraint(lessThanOrEqualTo: notes.leadingAnchor, constant: -12)
         NSLayoutConstraint.activate([
+            totals.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 10),
+            totals.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -10),
             notes.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor, constant: 8),
-            notes.centerYAnchor.constraint(equalTo: content.centerYAnchor),
             progress.leadingAnchor.constraint(equalTo: notes.trailingAnchor, constant: 8),
-            progress.centerYAnchor.constraint(equalTo: content.centerYAnchor),
             progressWidth,
             label.leadingAnchor.constraint(equalTo: progress.trailingAnchor, constant: 8),
-            label.centerYAnchor.constraint(equalTo: content.centerYAnchor),
             label.trailingAnchor.constraint(equalTo: refresh.leadingAnchor, constant: -4),
-            refresh.centerYAnchor.constraint(equalTo: content.centerYAnchor),
             refresh.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -5),
             refresh.widthAnchor.constraint(equalToConstant: 24),
         ])
@@ -168,12 +196,24 @@ final class CodexUsageBar: NSView {
         if active && nextRead <= Date() { reload() }
     }
 
+    override func layout() {
+        super.layout()
+        let narrow = hasResources && bounds.width < 680
+        guard narrow != stacked else { return }
+        stacked = narrow
+        totalLimit?.isActive = hasResources && !narrow
+        height.constant = active ? (narrow ? 56 : 36) : 0
+        glassHeight?.constant = narrow ? 44 : 24
+        totalCenter?.constant = narrow ? 10 : 0
+        for offset in centerOffsets { offset.constant = narrow ? -10 : 0 }
+    }
+
     private func setActive(_ enabled: Bool) {
         guard enabled != active else { return }
         active = enabled
         herdrChanged?(enabled)
         isHidden = !enabled
-        height.constant = enabled ? 36 : 0
+        height.constant = enabled ? (stacked ? 56 : 36) : 0
         if !enabled {
             request?.cancel()
             request = nil
