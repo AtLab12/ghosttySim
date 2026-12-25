@@ -65,27 +65,12 @@ class TerminalViewContainer: NSView {
             controller.focusSurface(surface)
         }
         let usageBar = CodexUsageBar(frame: .zero)
-        usageBar.foregroundPID = { [weak self] in
-            guard let self, !self.simulatorPanel.isHidden,
-                  let controller = self.window?.windowController as? BaseTerminalController else { return nil }
-            return controller.focusedSurface?.surfaceModel?.foregroundPID
+        usageBar.foregroundPIDs = { [weak self] in
+            guard let controller = self?.window?.windowController as? BaseTerminalController else { return [] }
+            return controller.surfaceTree.compactMap { $0.surfaceModel?.foregroundPID }
         }
-        addSubview(usageBar)
         addSubview(simulatorPanel)
-        simulatorPanel.translatesAutoresizingMaskIntoConstraints = false
-        terminalView.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            terminalView.topAnchor.constraint(equalTo: topAnchor),
-            terminalView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            terminalView.bottomAnchor.constraint(equalTo: bottomAnchor),
-            terminalView.trailingAnchor.constraint(equalTo: simulatorPanel.leadingAnchor),
-            simulatorPanel.topAnchor.constraint(equalTo: topAnchor),
-            simulatorPanel.trailingAnchor.constraint(equalTo: trailingAnchor),
-            simulatorPanel.bottomAnchor.constraint(equalTo: usageBar.topAnchor),
-            usageBar.leadingAnchor.constraint(equalTo: simulatorPanel.leadingAnchor),
-            usageBar.trailingAnchor.constraint(equalTo: trailingAnchor),
-            usageBar.bottomAnchor.constraint(equalTo: bottomAnchor),
-        ])
+        usageBar.install(in: self, terminal: terminalView, panel: simulatorPanel)
     }
 
     override func viewDidMoveToWindow() {

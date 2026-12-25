@@ -54,7 +54,7 @@ Run `python3 macos/SimulatorCheck/WorktreeTest.py /Applications/GhosttySim.app/C
 
 ## Codex usage prototype
 
-The small footer below the open simulator appears when the focused terminal surface has a foreground process named `herdr`. A Herdr server running elsewhere is insufficient. The footer reads account-wide limits for the local Codex client, independent of the selected simulator or Git worktree. It checks every three minutes while visible. Use the refresh button for an immediate update and hover over the text for reset dates.
+The footer spans the window whenever any terminal split has a foreground process named `herdr`. It stays visible with the simulator closed. Notes opens a plain-text scratchpad saved locally in GhosttySim preferences and shared across workspaces. A Herdr server running elsewhere is insufficient. The footer reads account-wide limits for the local Codex client, independent of the selected simulator or Git worktree. It checks every three minutes while visible. Use the refresh button for an immediate update and hover over the text for reset dates.
 
 The footer uses the Codex app-server `account/rateLimits/read` request over standard input and output. It does not read auth files, session history or prompts. It shows remaining percentages for reported windows. Individual company spending caps use the reported remaining percentage and the difference between the cap and amount used in USD or credits. Mixed limits use a compact display with details on hover. A shared organization pool or an undisclosed limit cannot be inferred from a credit balance. Sign in to Codex with the account you want to monitor.
 

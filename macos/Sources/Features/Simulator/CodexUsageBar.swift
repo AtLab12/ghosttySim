@@ -1,9 +1,11 @@
 import AppKit
 
-/// Attached below the simulator. The workspace socket alone isn't evidence
+/// Attached below the entire terminal window. The workspace socket alone isn't evidence
 /// that a particular terminal is running a Herdr client.
 final class CodexUsageBar: NSView {
-    var foregroundPID: (() -> Int?)?
+    var foregroundPIDs: (() -> [Int])?
+    private let notes = NSButton()
+    private let popover = NSPopover()
     private let label = NSTextField(labelWithString: "")
     private let refresh = NSButton()
     private lazy var height = heightAnchor.constraint(equalToConstant: 0)
@@ -11,6 +13,24 @@ final class CodexUsageBar: NSView {
     private var request: Task<Void, Never>?
     private var nextRead = Date.distantPast
     private var active = false
+
+    func install(in container: NSView, terminal: NSView, panel: NSView) {
+        container.addSubview(self)
+        panel.translatesAutoresizingMaskIntoConstraints = false
+        terminal.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            terminal.topAnchor.constraint(equalTo: container.topAnchor),
+            terminal.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            terminal.bottomAnchor.constraint(equalTo: topAnchor),
+            terminal.trailingAnchor.constraint(equalTo: panel.leadingAnchor),
+            panel.topAnchor.constraint(equalTo: container.topAnchor),
+            panel.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            panel.bottomAnchor.constraint(equalTo: topAnchor),
+            leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            bottomAnchor.constraint(equalTo: container.bottomAnchor),
+        ])
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -47,8 +67,16 @@ final class CodexUsageBar: NSView {
             material.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             inset,
             material.centerYAnchor.constraint(equalTo: centerYAnchor),
-            material.heightAnchor.constraint(equalToConstant: 32),
+            material.heightAnchor.constraint(equalToConstant: 28),
         ])
+        notes.title = "Notes"
+        notes.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
+        notes.isBordered = false
+        notes.target = self
+        notes.action = #selector(showNotes)
+        notes.toolTip = "Local GhosttySim notes"
+        notes.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(notes)
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -62,7 +90,9 @@ final class CodexUsageBar: NSView {
         refresh.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(refresh)
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 11),
+            notes.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor, constant: 8),
+            notes.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            label.leadingAnchor.constraint(equalTo: notes.trailingAnchor, constant: 16),
             label.centerYAnchor.constraint(equalTo: content.centerYAnchor),
             label.trailingAnchor.constraint(equalTo: refresh.leadingAnchor, constant: -4),
             refresh.centerYAnchor.constraint(equalTo: content.centerYAnchor),
@@ -100,7 +130,7 @@ final class CodexUsageBar: NSView {
         // Do not resize the phone or restart the CLI whenever a window
         // briefly covers this terminal.
         guard window?.occlusionState.contains(.visible) == true else { return }
-        setActive(Self.isHerdr(foregroundPID?()))
+        setActive(foregroundPIDs?().contains(where: { Self.isHerdr($0) }) == true)
         if active && nextRead <= Date() { reload() }
     }
 
@@ -108,8 +138,9 @@ final class CodexUsageBar: NSView {
         guard enabled != active else { return }
         active = enabled
         isHidden = !enabled
-        height.constant = enabled ? 44 : 0
+        height.constant = enabled ? 36 : 0
         if !enabled {
+            popover.close()
             request?.cancel()
             request = nil
             label.stringValue = ""
@@ -151,8 +182,10 @@ final class CodexUsageBar: NSView {
             append("  " + message, .secondaryLabelColor)
         } else {
             let compact = readings.map { $0.title.count + $0.value.count + 3 }.reduce(0, +) > 36
+            let shortTitles = ["Monthly": "Mo", "Weekly": "Wk"]
             for reading in readings {
-                append("  " + reading.title + " ", .secondaryLabelColor)
+                let title = compact ? shortTitles[reading.title] ?? reading.title : reading.title
+                append("  " + title + " ", .secondaryLabelColor)
                 let low = reading.percent.map { $0 <= 10 } ?? false
                 var value = reading.value
                 if compact, value.contains("%"), let percent = reading.percent {
@@ -168,5 +201,31 @@ final class CodexUsageBar: NSView {
         let detail = readings.map(\.detail).joined(separator: "\n")
         label.toolTip = readings.isEmpty ? "Check your Codex installation and ChatGPT sign-in." : "Codex remaining\n" + detail
         label.setAccessibilityLabel(line.string)
+    }
+}
+
+extension CodexUsageBar: NSTextViewDelegate {
+    private static let notesKey = "GhosttySim.localNotes"
+
+    @objc private func showNotes() {
+        let scroll = NSTextView.scrollableTextView()
+        scroll.frame.size = NSSize(width: 320, height: 190)
+        guard let editor = scroll.documentView as? NSTextView else { return }
+        editor.isRichText = false
+        editor.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        editor.textContainerInset = NSSize(width: 8, height: 10)
+        editor.string = UserDefaults.standard.string(forKey: Self.notesKey) ?? ""
+        editor.delegate = self
+        let controller = NSViewController()
+        controller.view = scroll
+        popover.contentViewController = controller
+        popover.behavior = .transient
+        popover.show(relativeTo: notes.bounds, of: notes, preferredEdge: .maxY)
+        editor.window?.makeFirstResponder(editor)
+    }
+
+    func textDidChange(_ notification: Notification) {
+        guard let editor = notification.object as? NSTextView else { return }
+        UserDefaults.standard.set(editor.string, forKey: Self.notesKey)
     }
 }

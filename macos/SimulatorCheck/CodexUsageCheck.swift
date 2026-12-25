@@ -40,29 +40,41 @@ struct CodexUsageCheck {
         print("PASS Plus, monthly USD, credits, uncapped, exhausted, missing, monthly window")
 
         _ = NSApplication.shared
-        let window = TestWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 100),
+        let window = TestWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 600),
                                 styleMask: [.titled], backing: .buffered, defer: false)
         let root = window.contentView!
         let bar = CodexUsageBar(frame: .zero)
         let ownPID = Int(getpid())
-        bar.foregroundPID = { ownPID }
-        root.addSubview(bar)
-        NSLayoutConstraint.activate([
-            bar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-        ])
+        bar.foregroundPIDs = { [ownPID] }
+        let panel = NSView()
+        let terminal = NSView()
+        root.addSubview(terminal)
+        root.addSubview(panel)
+        panel.isHidden = true
+        bar.install(in: root, terminal: terminal, panel: panel)
+        let width = panel.widthAnchor.constraint(equalToConstant: 0)
+        width.isActive = true
         root.layoutSubtreeIfNeeded()
         precondition(!CodexUsageBar.isHerdr(ownPID) && !CodexUsageBar.isHerdr(nil))
         precondition(bar.isHidden && bar.frame.height == 0)
         guard CommandLine.arguments.count == 2, let pid = Int(CommandLine.arguments[1]) else { return }
         precondition(CodexUsageBar.isHerdr(pid))
-        bar.foregroundPID = { pid }
+        bar.foregroundPIDs = { [ownPID, pid] }
         try await Task.sleep(nanoseconds: 1_500_000_000)
         root.layoutSubtreeIfNeeded()
-        precondition(!bar.isHidden && bar.frame.height == 44)
+        for size: CGFloat in [0, 380, 700, 0] {
+            panel.isHidden = size == 0
+            width.constant = size
+            try await Task.sleep(nanoseconds: 1_100_000_000)
+            root.layoutSubtreeIfNeeded()
+            precondition(!bar.isHidden && bar.frame.height == 36)
+            precondition(bar.frame.width == root.bounds.width && panel.frame.width == size)
+            precondition(terminal.frame.minY == bar.frame.maxY && panel.frame.minY == bar.frame.maxY)
+            precondition(terminal.frame.width == root.bounds.width - size)
+        }
+        window.setContentSize(NSSize(width: 380, height: 400))
         func findLabel(_ view: NSView) -> NSTextField? {
-            if let label = view as? NSTextField { return label }
+            if let label = view as? NSTextField, label.stringValue.hasPrefix("Codex") { return label }
             return view.subviews.compactMap(findLabel).first
         }
         let label = findLabel(bar)!
@@ -74,12 +86,12 @@ struct CodexUsageCheck {
         for fixture in [plus, usd, credits, uncapped, reached, unknown, usd + plus] {
             bar.display(fixture)
             root.layoutSubtreeIfNeeded()
-            precondition(label.intrinsicContentSize.width <= label.frame.width)
+            precondition(label.intrinsicContentSize.width <= label.frame.width, label.stringValue)
         }
-        bar.foregroundPID = { ownPID }
+        bar.foregroundPIDs = { [ownPID] }
         try await Task.sleep(nanoseconds: 1_500_000_000)
         root.layoutSubtreeIfNeeded()
         precondition(bar.isHidden && bar.frame.height == 0)
-        print("PASS Herdr gate, live Codex, minimum width, hide on exit")
+        print("PASS Herdr split, hidden/open/resized simulator, live Codex, minimum width, hide on exit")
     }
 }
