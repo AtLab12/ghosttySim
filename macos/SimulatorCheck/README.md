@@ -51,3 +51,18 @@ xcrun clang -Wall -fobjc-arc -fmodules -I"$base" macos/SimulatorCheck/ResizeTest
 ## Git worktree CLI test
 
 Run `python3 macos/SimulatorCheck/WorktreeTest.py /Applications/GhosttySim.app/Contents/MacOS/gsim` from the repository root. This uses a temporary repository and an isolated device-selection endpoint. It checks shared configs, nested app roots, explicit overrides, build paths and independent clones without launching a simulator.
+
+## Codex usage prototype
+
+The small footer below the open simulator appears when the focused terminal surface has a foreground process named `herdr`. A Herdr server running elsewhere is insufficient. The footer reads account-wide limits for the local Codex client, independent of the selected simulator or Git worktree. It checks every three minutes while visible. Use the refresh button for an immediate update and hover over the text for reset dates.
+
+The footer uses the Codex app-server `account/rateLimits/read` request over standard input and output. It does not read auth files, session history or prompts. It shows remaining percentages for reported windows. Individual company spending caps use the reported remaining percentage and the difference between the cap and amount used in USD or credits. Mixed limits use a compact display with details on hover. A shared organization pool or an undisclosed limit cannot be inferred from a credit balance. Sign in to Codex with the account you want to monitor.
+
+The default lookup checks the bundled ChatGPT/Codex clients, Homebrew, ~/.local/bin and nvm. To choose another installation, run `defaults write dev.atlab12.ghosttysim GsimCodexPath -string "$(command -v codex)"` from a shell where codex resolves to an absolute executable path, then restart GhosttySim. Remove the override with `defaults delete dev.atlab12.ghosttysim GsimCodexPath`.
+
+For the offscreen check, pass the PID of a local Herdr process with a signed-in Codex client. Omit the argument for the offline fixtures.
+
+```sh
+xcrun swiftc macos/Sources/Features/Simulator/CodexUsage*.swift macos/SimulatorCheck/CodexUsageCheck.swift -o /tmp/CodexUsageCheck
+/tmp/CodexUsageCheck "$HERDR_PID"
+```
