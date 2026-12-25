@@ -9,7 +9,9 @@ enum GsimIntegration {
     ) {
         let files = FileManager.default
         let skill = "Resources/skills/gsim-setup"
-        guard files.fileExists(atPath: contents.appendingPathComponent(skill + "/SKILL.md").path),
+        // Launching from the read-only installer must not leave dangling links.
+        guard (try? contents.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) != true,
+              files.fileExists(atPath: contents.appendingPathComponent(skill + "/SKILL.md").path),
               files.isExecutableFile(atPath: contents.appendingPathComponent("MacOS/gsim").path),
               !contents.pathComponents.contains("AppTranslocation") else { return }
 
