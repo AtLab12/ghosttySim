@@ -10,7 +10,7 @@ This build uses private Xcode 27.3 interfaces for direct IOSurface import and in
 
 ## Workspace notes and simulator tabs
 
-In Herdr, click **Notes** in the footer or press **⌘⇧N**. The right sidebar has Notes and Simulator tabs. Use **⌘⇧S** for Simulator. Selecting a tab leaves a running simulator booted. The split icon shows Notes on the left and Simulator on the right. Click either tab to return to a single view. Below 900 points of window width, a split temporarily shows just the simulator. Widening the window restores the split. Drag the left edge of Notes to resize it between 280 and 700 points. Double-click to reset the width.
+In Herdr, click **Notes** in the footer or press **⌘⇧N**. The right sidebar has Notes and Simulator tabs. Use **⌘⇧S** for Simulator. Selecting a tab leaves a running simulator booted. The split icon shows Notes on the left and Simulator on the right. Click either tab to return to a single view. Below 900 points of available width after the resource sidebar, a split temporarily shows just the simulator. Widening the window restores the split. Drag the left edge of Notes to resize it between 280 and 700 points. Double-click to reset the width.
 
 The formatting toolbar supports font size, bold, italic, underline and strikethrough. With the editor focused use **⌘B**, **⌘I**, **⌘U**, **⌘+**, **⌘−**, **⌘Z** and **⌘⇧Z**. Escape returns focus to the terminal. If the old shared scratchpad contains text, use the import button to insert a copy at the selection.
 
@@ -75,6 +75,26 @@ xcrun clang -Wall -fobjc-arc -fmodules -I"$base" macos/SimulatorCheck/ResizeTest
 ## Git worktree CLI test
 
 Run `python3 macos/SimulatorCheck/WorktreeTest.py /Applications/GhosttySim.app/Contents/MacOS/gsim` from the repository root. This uses a temporary repository and an isolated device-selection endpoint. It checks shared configs, nested app roots, explicit overrides, build paths and independent clones without launching a simulator.
+
+## CPU and RAM monitor
+
+While Herdr is visible, the left sidebar lists each workspace by number. Click the chevron to show titles or hover over a row to see its title and process count. The current workspace is highlighted. The **Shared** row includes GhosttySim, its other local children, the local Herdr server and any descendants outside a workspace. The footer sums the displayed rows, including Shared. On narrow windows the footer uses two lines.
+
+Every two seconds the app reads the configured local Herdr session's workspace and pane IDs and requests each pane's shell and foreground PIDs. A macOS process tree snapshot assigns descendants to the nearest pane root across all tabs. Each PID counts once. CPU uses changes in user and system time between samples. A busy core is 100%, so multi-core work can exceed 100%. RAM uses physical footprint in decimal MB. The first reading shows a dash for CPU until the second sample. A partial label indicates missing process information.
+
+This is sampled local usage. Short-lived processes between samples, jobs detached before observation, remote processes, and separate system services such as CoreSimulator may be absent. GhosttySim does not divide the cost of the app or the server among workspaces.
+
+### Resource monitor check
+
+Run with a local Herdr client running and Codex configured for the existing footer. The test uses an offscreen window, checks process grouping and verifies the footer arithmetic against fixed rows. Set `HERDR_SOCKET_PATH` to also sample a live local session. Omit the PID to run only the synthetic process tree check.
+
+```sh
+base=macos/Sources/Features/Simulator
+out=$(mktemp -d)
+xcrun clang -Wall -fobjc-arc -fmodules -I"$base" -c "$base/GSWorkspace.m" -o "$out/GSWorkspace.o"
+xcrun swiftc -import-objc-header "$base/GSWorkspace.h" -I "$base" "$base"/{ResourceSampler,ResourceSidebar,CodexUsage,CodexUsageBar}.swift macos/SimulatorCheck/ResourceCheck.swift "$out/GSWorkspace.o" -framework Cocoa -o "$out/ResourceCheck"
+HERDR_SOCKET_PATH="$HOME/.config/herdr/herdr.sock" "$out/ResourceCheck" "$(pgrep -x herdr | head -1)"
+```
 
 ## Codex usage prototype
 
