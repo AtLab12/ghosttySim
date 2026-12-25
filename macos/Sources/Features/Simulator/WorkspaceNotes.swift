@@ -78,14 +78,18 @@ final class WorkspaceNotes: NSObject {
         folder.appendingPathComponent(id.uuidString + ".rtf")
     }
 
-    func load(_ id: UUID) throws -> NSAttributedString {
+    // A missing file is a new note. An explicitly cleared RTF must stay empty.
+    func load(_ id: UUID) throws -> NSAttributedString? {
         let url = file(id)
         let data: Data
         if let draft = pending[id] {
             data = draft
         } else {
-            guard FileManager.default.fileExists(atPath: url.path) else { return NSAttributedString(string: "") }
-            data = try Data(contentsOf: url)
+            do {
+                data = try Data(contentsOf: url)
+            } catch CocoaError.fileReadNoSuchFile {
+                return nil
+            }
         }
         return try NSAttributedString(data: data, options: [.documentType: NSAttributedString.DocumentType.rtf],
                                       documentAttributes: nil)

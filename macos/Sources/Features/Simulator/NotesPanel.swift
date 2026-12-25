@@ -129,12 +129,12 @@ final class NotesPanel: NSView, NSTextViewDelegate {
         dirty = false
         guard let record else { return }
         do {
-            let text = try store.load(record.id)
+            let saved = try store.load(record.id)
+            let style: Attributes = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.textColor]
+            let text = saved ?? NSAttributedString(string: "Focus. Think. Stay calm. You got it.\n\n", attributes: style)
             editor.textStorage?.setAttributedString(text)
-            editor.setSelectedRange(NSRange(location: 0, length: 0))
-            if text.length == 0 {
-                editor.typingAttributes = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.textColor]
-            }
+            editor.setSelectedRange(NSRange(location: saved == nil ? text.length : 0, length: 0))
+            if text.length == 0 || saved == nil { editor.typingAttributes = style }
             editor.isEditable = true
             updateSize()
             restoreOffset = record.scroll
@@ -306,6 +306,11 @@ extension NotesPanel {
         }
         guard modifiers == .command || modifiers == [.command, .shift] else { return false }
         switch event.charactersIgnoringModifiers?.lowercased() {
+        // Consume editing commands before Ghostty dispatches terminal key bindings.
+        case "c" where modifiers == .command: editor.copy(nil)
+        case "v" where modifiers == .command: editor.paste(nil)
+        case "x" where modifiers == .command: editor.cut(nil)
+        case "a" where modifiers == .command: editor.selectAll(nil)
         case "b": bold()
         case "i": italic()
         case "u": toggleUnderline()
