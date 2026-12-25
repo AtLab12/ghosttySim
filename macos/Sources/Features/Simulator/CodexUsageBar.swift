@@ -1,0 +1,172 @@
+import AppKit
+
+/// Attached below the simulator. The workspace socket alone isn't evidence
+/// that a particular terminal is running a Herdr client.
+final class CodexUsageBar: NSView {
+    var foregroundPID: (() -> Int?)?
+    private let label = NSTextField(labelWithString: "")
+    private let refresh = NSButton()
+    private lazy var height = heightAnchor.constraint(equalToConstant: 0)
+    private var monitor: Task<Void, Never>?
+    private var request: Task<Void, Never>?
+    private var nextRead = Date.distantPast
+    private var active = false
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        translatesAutoresizingMaskIntoConstraints = false
+        appearance = NSAppearance(named: .darkAqua)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor(white: 0.075, alpha: 1).cgColor
+        isHidden = true
+        height.isActive = true
+
+        let content: NSView
+        let material: NSView
+        if #available(macOS 26, *) {
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = 11
+            content = NSView()
+            glass.contentView = content
+            material = glass
+        } else {
+            let effect = NSVisualEffectView()
+            effect.material = .hudWindow
+            effect.blendingMode = .withinWindow
+            effect.wantsLayer = true
+            effect.layer?.cornerRadius = 11
+            effect.layer?.masksToBounds = true
+            content = effect
+            material = effect
+        }
+        material.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(material)
+        let inset = material.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10)
+        inset.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            material.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            inset,
+            material.centerYAnchor.constraint(equalTo: centerYAnchor),
+            material.heightAnchor.constraint(equalToConstant: 32),
+        ])
+        label.lineBreakMode = .byTruncatingTail
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(label)
+        refresh.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "Refresh Codex usage")
+        refresh.isBordered = false
+        refresh.controlSize = .small
+        refresh.toolTip = "Refresh Codex usage"
+        refresh.target = self
+        refresh.action = #selector(reload)
+        refresh.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(refresh)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 11),
+            label.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            label.trailingAnchor.constraint(equalTo: refresh.leadingAnchor, constant: -4),
+            refresh.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            refresh.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -5),
+            refresh.widthAnchor.constraint(equalToConstant: 24),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    nonisolated static func isHerdr(_ pid: Int?) -> Bool {
+        guard let pid, let id = Int32(exactly: pid), id > 0 else { return false }
+        var name = [CChar](repeating: 0, count: 256)
+        let count = proc_name(id, &name, UInt32(name.count))
+        guard count > 0 else { return false }
+        return String(bytes: name.prefix(Int(count)).map { UInt8(bitPattern: $0) }, encoding: .utf8) == "herdr"
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        monitor?.cancel()
+        setActive(false)
+        guard window != nil else { return }
+        monitor = Task { [weak self] in
+            while !Task.isCancelled {
+                guard self != nil else { return }
+                self?.updateVisibility()
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
+    }
+
+    private func updateVisibility() {
+        // Do not resize the phone or restart the CLI whenever a window
+        // briefly covers this terminal.
+        guard window?.occlusionState.contains(.visible) == true else { return }
+        setActive(Self.isHerdr(foregroundPID?()))
+        if active && nextRead <= Date() { reload() }
+    }
+
+    private func setActive(_ enabled: Bool) {
+        guard enabled != active else { return }
+        active = enabled
+        isHidden = !enabled
+        height.constant = enabled ? 44 : 0
+        if !enabled {
+            request?.cancel()
+            request = nil
+            label.stringValue = ""
+            label.toolTip = nil
+            nextRead = .distantPast
+        }
+    }
+
+    @objc private func reload() {
+        guard active, request == nil else { return }
+        refresh.isEnabled = false
+        if label.stringValue.isEmpty { display([], message: "Checking…") }
+        request = Task { [weak self] in
+            do {
+                let readings = try await CodexUsageReader.read()
+                guard !Task.isCancelled else { return }
+                self?.display(readings)
+            } catch {
+                guard !Task.isCancelled else { return }
+                let missing = error as? CodexUsageReader.Failure == .missingClient
+                self?.display([], message: missing ? "Client unavailable" : "Usage unavailable")
+            }
+            self?.nextRead = Date().addingTimeInterval(180)
+            self?.refresh.isEnabled = true
+            self?.request = nil
+        }
+    }
+
+    func display(_ readings: [CodexUsage.Reading], message: String = "") {
+        let line = NSMutableAttributedString()
+        func append(_ text: String, _ color: NSColor, bold: Bool = false) {
+            line.append(NSAttributedString(string: text, attributes: [
+                .foregroundColor: color,
+                .font: NSFont.monospacedSystemFont(ofSize: 11, weight: bold ? .semibold : .regular),
+            ]))
+        }
+        append("Codex", .labelColor, bold: true)
+        if readings.isEmpty {
+            append("  " + message, .secondaryLabelColor)
+        } else {
+            let compact = readings.map { $0.title.count + $0.value.count + 3 }.reduce(0, +) > 36
+            for reading in readings {
+                append("  " + reading.title + " ", .secondaryLabelColor)
+                let low = reading.percent.map { $0 <= 10 } ?? false
+                var value = reading.value
+                if compact, value.contains("%"), let percent = reading.percent {
+                    value = "\(percent)%"
+                }
+                append(value, low ? .systemOrange : .labelColor, bold: true)
+            }
+            if readings.contains(where: { $0.value.contains("%") }) {
+                append(" left", .secondaryLabelColor)
+            }
+        }
+        label.attributedStringValue = line
+        let detail = readings.map(\.detail).joined(separator: "\n")
+        label.toolTip = readings.isEmpty ? "Check your Codex installation and ChatGPT sign-in." : "Codex remaining\n" + detail
+        label.setAccessibilityLabel(line.string)
+    }
+}

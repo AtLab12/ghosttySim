@@ -64,6 +64,13 @@ class TerminalViewContainer: NSView {
                   let surface = controller.focusedSurface else { return }
             controller.focusSurface(surface)
         }
+        let usageBar = CodexUsageBar(frame: .zero)
+        usageBar.foregroundPID = { [weak self] in
+            guard let self, !self.simulatorPanel.isHidden,
+                  let controller = self.window?.windowController as? BaseTerminalController else { return nil }
+            return controller.focusedSurface?.surfaceModel?.foregroundPID
+        }
+        addSubview(usageBar)
         addSubview(simulatorPanel)
         simulatorPanel.translatesAutoresizingMaskIntoConstraints = false
         terminalView.translatesAutoresizingMaskIntoConstraints = false
@@ -74,7 +81,10 @@ class TerminalViewContainer: NSView {
             terminalView.trailingAnchor.constraint(equalTo: simulatorPanel.leadingAnchor),
             simulatorPanel.topAnchor.constraint(equalTo: topAnchor),
             simulatorPanel.trailingAnchor.constraint(equalTo: trailingAnchor),
-            simulatorPanel.bottomAnchor.constraint(equalTo: bottomAnchor),
+            simulatorPanel.bottomAnchor.constraint(equalTo: usageBar.topAnchor),
+            usageBar.leadingAnchor.constraint(equalTo: simulatorPanel.leadingAnchor),
+            usageBar.trailingAnchor.constraint(equalTo: trailingAnchor),
+            usageBar.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
     }
 
