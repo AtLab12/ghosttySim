@@ -40,6 +40,7 @@ struct ResourceCheck {
         root.addSubview(terminal)
         panel.widthAnchor.constraint(equalToConstant: 0).isActive = true
         footer.foregroundPIDs = { [pid] }
+        footer.detailsChanged = { sidebar.setDetailsVisible($0) }
         footer.herdrChanged = { sidebar.setActive($0) }
         footer.install(in: root, terminal: terminal, panel: panel, resources: sidebar)
         root.layoutSubtreeIfNeeded()
@@ -75,11 +76,22 @@ struct ResourceCheck {
                 try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder + "/" + name + ".png"))
             }
         }
+        let details = views(footer).compactMap { $0 as? NSButton }.first { $0.title == "Detailed stats" }!
+        root.layoutSubtreeIfNeeded()
+        precondition(sidebar.isHidden && sidebar.frame.width == 0 && terminal.frame.width == root.bounds.width)
+        details.performClick(nil)
         try check("compact")
         let small = sidebar.frame.width
         precondition(small == 134)
         toggle.performClick(nil)
         try check("expanded")
+        precondition(sidebar.frame.width == 320)
+        details.performClick(nil)
+        root.layoutSubtreeIfNeeded()
+        precondition(sidebar.isHidden && sidebar.frame.width == 0 && terminal.frame.width == root.bounds.width)
+        precondition(footer.totals.stringValue == "CPU 117.2%    RAM 2.631 GB")
+        details.performClick(nil)
+        try check("reopened")
         precondition(sidebar.frame.width == 320)
         window.setContentSize(NSSize(width: 560, height: 330))
         try check("narrow")

@@ -78,7 +78,7 @@ Run `python3 macos/SimulatorCheck/WorktreeTest.py /Applications/GhosttySim.app/C
 
 ## CPU and RAM monitor
 
-While Herdr is visible, the left sidebar lists each workspace by number. Click the chevron to show titles or hover over a row to see its title and process count. The current workspace is highlighted. The **Shared** row includes GhosttySim, its other local children, the local Herdr server and any descendants outside a workspace. The footer sums the displayed rows, including Shared. On narrow windows the footer uses two lines.
+The footer shows total CPU and RAM while Herdr is visible. Click **Detailed stats** at the far left to open the workspace sidebar. Click again to reclaim its full width. It starts hidden and remembers whether to show titles. Click the chevron to show titles or hover over a row to see its title and process count. The current workspace is highlighted. The **Shared** row includes GhosttySim, its other local children, the local Herdr server and any descendants outside a workspace. The footer sums the displayed rows, including Shared. On narrow windows the footer uses two lines.
 
 Every two seconds the app reads the configured local Herdr session's workspace and pane IDs and requests each pane's shell and foreground PIDs. A macOS process tree snapshot assigns descendants to the nearest pane root across all tabs. Each PID counts once. CPU uses changes in user and system time between samples. A busy core is 100%, so multi-core work can exceed 100%. RAM uses physical footprint in decimal GB, shown to three decimal places. The first reading shows a dash for CPU until the second sample. A partial label indicates missing process information.
 
