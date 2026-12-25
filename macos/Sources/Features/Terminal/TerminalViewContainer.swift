@@ -75,6 +75,7 @@ class TerminalViewContainer: NSView {
         sidebar.notes.returnFocus = simulatorPanel.returnFocus
         usageBar.toggleNotes = { [weak self] in _ = self?.sidebar.toggleNotes() }
         let resources = ResourceSidebar(totals: usageBar.totals)
+        usageBar.detailsChanged = { [weak resources] in resources?.setDetailsVisible($0) }
         resources.widthChanged = { [weak self] width in self?.sidebar.leftInset = width }
         usageBar.herdrChanged = { [weak self, weak resources] active in
             resources?.setActive(active)

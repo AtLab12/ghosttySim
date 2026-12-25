@@ -5,6 +5,8 @@ import AppKit
 final class CodexUsageBar: NSView {
     var foregroundPIDs: (() -> [Int])?
     let totals = NSTextField(labelWithString: "")
+    private let details = NSButton()
+    var detailsChanged: ((Bool) -> Void)?
     private var hasResources = false
     private var stacked = false
     private var glassHeight: NSLayoutConstraint?
@@ -31,6 +33,8 @@ final class CodexUsageBar: NSView {
         container.addSubview(self)
         if let resources {
             hasResources = true
+            details.isHidden = false
+            totals.leadingAnchor.constraint(equalTo: details.trailingAnchor, constant: 14).isActive = true
             totalLimit?.isActive = true
             container.addSubview(resources)
             resources.translatesAutoresizingMaskIntoConstraints = false
@@ -118,6 +122,20 @@ final class CodexUsageBar: NSView {
         totals.lineBreakMode = .byTruncatingTail
         totals.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         content.addSubview(totals)
+        details.title = "Detailed stats"
+        details.setButtonType(.toggle)
+        details.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
+        details.imagePosition = .imageLeading
+        details.imageScaling = .scaleProportionallyDown
+        details.isBordered = false
+        details.isHidden = true
+        details.target = self
+        details.action = #selector(toggleDetails)
+        details.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(details)
+        details.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 10).isActive = true
+        details.centerYAnchor.constraint(equalTo: totals.centerYAnchor).isActive = true
+        details.heightAnchor.constraint(equalToConstant: 20).isActive = true
         notes.title = "Notes"
         notes.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
         notes.isBordered = false
@@ -151,7 +169,7 @@ final class CodexUsageBar: NSView {
         totalCenter?.isActive = true
         totalLimit = totals.trailingAnchor.constraint(lessThanOrEqualTo: notes.leadingAnchor, constant: -12)
         NSLayoutConstraint.activate([
-            totals.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 10),
+            totals.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor, constant: 10),
             totals.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -10),
             notes.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor, constant: 8),
             progress.leadingAnchor.constraint(equalTo: notes.trailingAnchor, constant: 8),
@@ -198,7 +216,7 @@ final class CodexUsageBar: NSView {
 
     override func layout() {
         super.layout()
-        let narrow = hasResources && bounds.width < 680
+        let narrow = hasResources && bounds.width < 800
         guard narrow != stacked else { return }
         stacked = narrow
         totalLimit?.isActive = hasResources && !narrow
@@ -208,9 +226,22 @@ final class CodexUsageBar: NSView {
         for offset in centerOffsets { offset.constant = narrow ? -10 : 0 }
     }
 
+    @objc private func toggleDetails() {
+        let open = details.state == .on
+        updateDetails(open)
+        detailsChanged?(open)
+    }
+
+    private func updateDetails(_ open: Bool) {
+        details.state = open ? .on : .off
+        details.image = NSImage(systemSymbolName: open ? "chevron.down" : "chevron.right", accessibilityDescription: nil)
+        details.toolTip = open ? "Hide workspace CPU and RAM" : "Show workspace CPU and RAM"
+    }
+
     private func setActive(_ enabled: Bool) {
         guard enabled != active else { return }
         active = enabled
+        updateDetails(false)
         herdrChanged?(enabled)
         isHidden = !enabled
         height.constant = enabled ? (stacked ? 56 : 36) : 0

@@ -137,7 +137,7 @@ final class ResourceSidebar: NSView {
     func setActive(_ enabled: Bool) {
         monitor?.cancel()
         monitor = nil
-        isHidden = !enabled
+        isHidden = true
         updateWidth()
         display(nil)
         if !enabled {
@@ -156,6 +156,12 @@ final class ResourceSidebar: NSView {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
         }
+    }
+
+    func setDetailsVisible(_ visible: Bool) {
+        isHidden = !visible
+        updateWidth()
+        if visible { display(last) }
     }
 
     @objc private func toggleTitles() {
