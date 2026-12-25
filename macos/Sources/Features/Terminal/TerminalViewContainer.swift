@@ -7,8 +7,10 @@ class TerminalViewContainer: NSView {
     private let terminalView: NSView
     private let simulatorPanel = GSPanel(frame: .zero)
 
+    private(set) lazy var sidebar = WorkspaceSidebar(simulator: simulatorPanel, store: .shared)
+
     func toggleSimulator() {
-        simulatorPanel.toggle()
+        sidebar.toggleSimulator()
     }
 
     /// Background color applied with glass effect
@@ -70,7 +72,12 @@ class TerminalViewContainer: NSView {
             return controller.surfaceTree.compactMap { $0.surfaceModel?.foregroundPID }
         }
         addSubview(simulatorPanel)
-        usageBar.install(in: self, terminal: terminalView, panel: simulatorPanel)
+        sidebar.notes.returnFocus = simulatorPanel.returnFocus
+        usageBar.toggleNotes = { [weak self] in _ = self?.sidebar.toggleNotes() }
+        usageBar.herdrChanged = { [weak self] active in self?.sidebar.setHerdr(active) }
+        usageBar.install(in: self, terminal: terminalView, panel: simulatorPanel,
+                         notesPanel: sidebar.notes, header: sidebar)
+        sidebar.attach(to: self, terminal: terminalView)
     }
 
     override func viewDidMoveToWindow() {

@@ -5,7 +5,10 @@ import AppKit
 final class CodexUsageBar: NSView {
     var foregroundPIDs: (() -> [Int])?
     private let notes = NSButton()
-    private let popover = NSPopover()
+    var toggleNotes: (() -> Void)?
+    var herdrChanged: ((Bool) -> Void)?
+
+    @objc private func showNotes() { toggleNotes?() }
     private let label = NSTextField(labelWithString: "")
     private let refresh = NSButton()
     private let progress = NSProgressIndicator()
@@ -16,16 +19,32 @@ final class CodexUsageBar: NSView {
     private var nextRead = Date.distantPast
     private var active = false
 
-    func install(in container: NSView, terminal: NSView, panel: NSView) {
+    func install(in container: NSView, terminal: NSView, panel: NSView, notesPanel: NSView? = nil, header: NSView? = nil) {
         container.addSubview(self)
         panel.translatesAutoresizingMaskIntoConstraints = false
         terminal.translatesAutoresizingMaskIntoConstraints = false
+        let first = notesPanel ?? panel
+        if let notesPanel, let header {
+            container.addSubview(notesPanel)
+            container.addSubview(header)
+            notesPanel.translatesAutoresizingMaskIntoConstraints = false
+            header.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                header.topAnchor.constraint(equalTo: container.topAnchor),
+                header.leadingAnchor.constraint(equalTo: notesPanel.leadingAnchor),
+                header.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                notesPanel.trailingAnchor.constraint(equalTo: panel.leadingAnchor),
+                notesPanel.topAnchor.constraint(equalTo: header.bottomAnchor),
+                notesPanel.bottomAnchor.constraint(equalTo: topAnchor),
+                terminal.widthAnchor.constraint(greaterThanOrEqualToConstant: 0),
+            ])
+        }
         NSLayoutConstraint.activate([
             terminal.topAnchor.constraint(equalTo: container.topAnchor),
             terminal.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             terminal.bottomAnchor.constraint(equalTo: topAnchor),
-            terminal.trailingAnchor.constraint(equalTo: panel.leadingAnchor),
-            panel.topAnchor.constraint(equalTo: container.topAnchor),
+            terminal.trailingAnchor.constraint(equalTo: first.leadingAnchor),
+            panel.topAnchor.constraint(equalTo: header?.bottomAnchor ?? container.topAnchor),
             panel.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             panel.bottomAnchor.constraint(equalTo: topAnchor),
             leadingAnchor.constraint(equalTo: container.leadingAnchor),
@@ -79,7 +98,7 @@ final class CodexUsageBar: NSView {
         notes.isBordered = false
         notes.target = self
         notes.action = #selector(showNotes)
-        notes.toolTip = "Local GhosttySim notes"
+        notes.toolTip = "Toggle workspace notes (⌘⇧N)"
         notes.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(notes)
         progress.style = .bar
@@ -152,10 +171,10 @@ final class CodexUsageBar: NSView {
     private func setActive(_ enabled: Bool) {
         guard enabled != active else { return }
         active = enabled
+        herdrChanged?(enabled)
         isHidden = !enabled
         height.constant = enabled ? 36 : 0
         if !enabled {
-            popover.close()
             request?.cancel()
             request = nil
             label.stringValue = ""
@@ -227,31 +246,5 @@ final class CodexUsageBar: NSView {
         let detail = readings.map(\.detail).joined(separator: "\n")
         label.toolTip = readings.isEmpty ? "Check your Codex installation and ChatGPT sign-in." : "Codex remaining\n" + detail
         label.setAccessibilityLabel(line.string)
-    }
-}
-
-extension CodexUsageBar: NSTextViewDelegate {
-    private static let notesKey = "GhosttySim.localNotes"
-
-    @objc private func showNotes() {
-        let scroll = NSTextView.scrollableTextView()
-        scroll.frame.size = NSSize(width: 320, height: 190)
-        guard let editor = scroll.documentView as? NSTextView else { return }
-        editor.isRichText = false
-        editor.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        editor.textContainerInset = NSSize(width: 8, height: 10)
-        editor.string = UserDefaults.standard.string(forKey: Self.notesKey) ?? ""
-        editor.delegate = self
-        let controller = NSViewController()
-        controller.view = scroll
-        popover.contentViewController = controller
-        popover.behavior = .transient
-        popover.show(relativeTo: notes.bounds, of: notes, preferredEdge: .maxY)
-        editor.window?.makeFirstResponder(editor)
-    }
-
-    func textDidChange(_ notification: Notification) {
-        guard let editor = notification.object as? NSTextView else { return }
-        UserDefaults.standard.set(editor.string, forKey: Self.notesKey)
     }
 }

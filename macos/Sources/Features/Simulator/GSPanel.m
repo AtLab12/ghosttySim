@@ -117,6 +117,7 @@ static CGFloat clampWidth(CGFloat width) {
   NSString *scope;
   NSLayoutConstraint *collapsed, *ideal;
   NSUInteger generation, stateQuery;
+  BOOL openingForRun;
 }
 - (instancetype)initWithFrame:(NSRect)frame {
   if (!(self = [super initWithFrame:frame]))
@@ -235,14 +236,21 @@ static CGFloat clampWidth(CGFloat width) {
   } else
     [self detach];
 }
+- (void)setSharedHeaderVisible:(BOOL)visible {
+  if (closeButton.hidden == visible)
+    return;
+  closeButton.hidden = visible;
+  self.needsLayout = YES;
+}
 - (void)layout {
   [super layout];
   CGFloat width = NSWidth(self.bounds), height = NSHeight(self.bounds);
   CGFloat top = height - self.safeAreaInsets.top;
   divider.frame = NSMakeRect(0, 0, 10, top);
-  picker.frame = NSMakeRect(10, top - 36, MAX(10, width - 117), 26);
-  powerButton.frame = NSMakeRect(width - 100, top - 36, 28, 26);
-  homeButton.frame = NSMakeRect(width - 68, top - 36, 28, 26);
+  CGFloat controls = width + (closeButton.hidden ? 32 : 0);
+  picker.frame = NSMakeRect(10, top - 36, MAX(10, controls - 117), 26);
+  powerButton.frame = NSMakeRect(controls - 100, top - 36, 28, 26);
+  homeButton.frame = NSMakeRect(controls - 68, top - 36, 28, 26);
   closeButton.frame = NSMakeRect(width - 36, top - 36, 28, 26);
   status.frame = NSMakeRect(16, height / 2 - 35, MAX(width - 32, 1), 50);
   retry.frame = NSMakeRect(width / 2 - 50, height / 2 - 76, 100, 30);
@@ -309,6 +317,8 @@ static CGFloat clampWidth(CGFloat width) {
   self.hidden = ![self.settings[@"visible"] boolValue];
   collapsed.active = self.hidden;
   ideal.active = !self.hidden;
+  if (self.didRestore)
+    self.didRestore(openingForRun);
   if (self.hidden)
     [self detach];
   else
@@ -321,7 +331,9 @@ static CGFloat clampWidth(CGFloat width) {
   if (self.hidden) {
     if (expected)
       return @{@"error" : @"The simulator panel was closed."};
+    openingForRun = YES;
     [self toggle];
+    openingForRun = NO;
   }
   if (!identifier.length)
     return
