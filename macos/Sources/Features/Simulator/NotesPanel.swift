@@ -60,7 +60,6 @@ final class NotesPanel: NSView, NSTextViewDelegate {
         width.priority = .init(NSLayoutConstraint.Priority.windowSizeStayPut.rawValue - 2)
         appearance = NSAppearance(named: .darkAqua)
         wantsLayer = true
-        layer?.backgroundColor = NSColor(white: 0.095, alpha: 1).cgColor
         title.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
         title.textColor = .secondaryLabelColor
         title.lineBreakMode = .byTruncatingMiddle
@@ -99,9 +98,9 @@ final class NotesPanel: NSView, NSTextViewDelegate {
     override func layout() {
         super.layout()
         let top = bounds.height
-        title.frame = NSRect(x: 14, y: top - 23, width: max(0, bounds.width - 25), height: 16)
-        toolbar.frame = NSRect(x: 12, y: top - 55, width: toolbar.fittingSize.width, height: 28)
-        scroll.frame = NSRect(x: 5, y: 0, width: max(0, bounds.width - 5), height: max(0, top - 60))
+        title.frame = NSRect(x: 19, y: top - 23, width: max(0, bounds.width - 35), height: 16)
+        toolbar.frame = NSRect(x: 17, y: top - 55, width: toolbar.fittingSize.width, height: 28)
+        scroll.frame = NSRect(x: 6, y: 6, width: max(0, bounds.width - 12), height: max(0, top - 66))
         divider.frame = NSRect(x: 0, y: 0, width: 7, height: top)
         if let offset = restoreOffset, !isHidden, scroll.frame.width > 0 {
             editor.layoutManager?.ensureLayout(for: editor.textContainer!)

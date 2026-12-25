@@ -4,6 +4,7 @@ import AppKit
 /// requests from gsim run). Notes visibility plus simulator visibility encode
 /// the four states: closed, Notes, Simulator and split.
 final class WorkspaceSidebar: NSView {
+    private let backdrop = SidebarBackdrop()
     let notes: NotesPanel
     private let simulator: GSPanel
     private let tabs = NSSegmentedControl(labels: ["Notes", "Simulator"], trackingMode: .selectOne,
@@ -24,8 +25,6 @@ final class WorkspaceSidebar: NSView {
         self.simulator = simulator
         super.init(frame: .zero)
         appearance = NSAppearance(named: .darkAqua)
-        wantsLayer = true
-        layer?.backgroundColor = NSColor(white: 0.075, alpha: 1).cgColor
         barHeight.isActive = true
         tabs.target = self
         tabs.action = #selector(selectTab)
@@ -51,6 +50,16 @@ final class WorkspaceSidebar: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     func attach(to parent: NSView, terminal: NSView) {
+        // Keep the Metal surface and editor above the glass in their existing
+        // coordinate systems so dragging and simulator input stay unchanged.
+        parent.addSubview(backdrop, positioned: .below, relativeTo: simulator)
+        backdrop.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            backdrop.leadingAnchor.constraint(equalTo: leadingAnchor),
+            backdrop.trailingAnchor.constraint(equalTo: trailingAnchor),
+            backdrop.topAnchor.constraint(equalTo: topAnchor),
+            backdrop.bottomAnchor.constraint(equalTo: simulator.bottomAnchor),
+        ])
         let room = terminal.widthAnchor.constraint(greaterThanOrEqualToConstant: 240)
         room.priority = .init(955)
         let minimum = notes.widthAnchor.constraint(greaterThanOrEqualToConstant: 0)
@@ -63,9 +72,9 @@ final class WorkspaceSidebar: NSView {
     override func layout() {
         super.layout()
         let width = bounds.width
-        tabs.frame = NSRect(x: 10, y: 6, width: max(0, min(250, width - 84)), height: 26)
-        split.frame = NSRect(x: width - 67, y: 6, width: 28, height: 26)
-        close.frame = NSRect(x: width - 35, y: 6, width: 28, height: 26)
+        tabs.frame = NSRect(x: 16, y: 6, width: max(0, min(250, width - 96)), height: 26)
+        split.frame = NSRect(x: width - 73, y: 6, width: 28, height: 26)
+        close.frame = NSRect(x: width - 41, y: 6, width: 28, height: 26)
     }
 
     func setHerdr(_ enabled: Bool) {
@@ -96,7 +105,7 @@ final class WorkspaceSidebar: NSView {
     private func render() {
         isHidden = !notes.available || (notes.isHidden && simulator.isHidden)
         simulator.setSharedHeaderVisible(!isHidden)
-        barHeight.constant = isHidden ? 0 : 38
+        barHeight.constant = isHidden ? 0 : 44
         tabs.selectedSegment = isSplit ? -1 : notes.isHidden ? 1 : 0
         split.isEnabled = canSplit
         let hint = isSplit ? "Return to one tab" : canSplit ? "Show side by side" : "Widen the window to split"
@@ -145,5 +154,41 @@ final class WorkspaceSidebar: NSView {
 
     func toggleSimulator() {
         show(notes: isSplit, simulator: simulator.isHidden)
+    }
+}
+
+private final class SidebarBackdrop: NSView {
+    private let glass: NSView
+
+    override init(frame: NSRect) {
+        if #available(macOS 26, *) {
+            let effect = NSGlassEffectView()
+            effect.cornerRadius = 10
+            glass = effect
+        } else {
+            let effect = NSVisualEffectView()
+            effect.material = .hudWindow
+            effect.blendingMode = .withinWindow
+            effect.wantsLayer = true
+            effect.layer?.cornerRadius = 10
+            effect.layer?.masksToBounds = true
+            glass = effect
+        }
+        super.init(frame: frame)
+        appearance = NSAppearance(named: .darkAqua)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor(white: 0.075, alpha: 1).cgColor
+        addSubview(glass)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        glass.frame = NSRect(x: 6, y: 0, width: max(0, bounds.width - 12),
+                             height: max(0, bounds.height - safeAreaInsets.top - 6))
     }
 }

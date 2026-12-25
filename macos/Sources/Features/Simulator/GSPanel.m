@@ -83,8 +83,8 @@ static CGFloat clampWidth(CGFloat width) {
   [self addCursorRect:self.bounds cursor:NSCursor.resizeLeftRightCursor];
 }
 - (void)drawRect:(NSRect)dirty {
-  [NSColor.separatorColor setFill];
-  NSRectFill(NSMakeRect(0, 0, 1, NSHeight(self.bounds)));
+  [[NSColor.separatorColor colorWithAlphaComponent:.22] setFill];
+  NSRectFillUsingOperation(NSMakeRect(0, 10, 1, MAX(0, NSHeight(self.bounds) - 20)), NSCompositingOperationSourceOver);
   [NSColor.tertiaryLabelColor setFill];
   [[NSBezierPath
       bezierPathWithRoundedRect:NSMakeRect(3, NSMidY(self.bounds) - 18, 3, 36)
@@ -124,7 +124,7 @@ static CGFloat clampWidth(CGFloat width) {
     return nil;
   self.hidden = YES;
   self.wantsLayer = YES;
-  self.layer.backgroundColor = [NSColor colorWithWhite:.075 alpha:1].CGColor;
+
   self.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
   divider = [GSPanelDivider new];
   divider.toolTip = @"Drag to resize the simulator. Double-click to reset.";
@@ -247,11 +247,11 @@ static CGFloat clampWidth(CGFloat width) {
   CGFloat width = NSWidth(self.bounds), height = NSHeight(self.bounds);
   CGFloat top = height - self.safeAreaInsets.top;
   divider.frame = NSMakeRect(0, 0, 10, top);
-  CGFloat controls = width + (closeButton.hidden ? 32 : 0);
-  picker.frame = NSMakeRect(10, top - 36, MAX(10, controls - 117), 26);
+  CGFloat controls = width + (closeButton.hidden ? 26 : -6);
+  picker.frame = NSMakeRect(16, top - 36, MAX(10, controls - 123), 26);
   powerButton.frame = NSMakeRect(controls - 100, top - 36, 28, 26);
   homeButton.frame = NSMakeRect(controls - 68, top - 36, 28, 26);
-  closeButton.frame = NSMakeRect(width - 36, top - 36, 28, 26);
+  closeButton.frame = NSMakeRect(width - 42, top - 36, 28, 26);
   status.frame = NSMakeRect(16, height / 2 - 35, MAX(width - 32, 1), 50);
   retry.frame = NSMakeRect(width / 2 - 50, height / 2 - 76, 100, 30);
   if (screen && screen.aspectRatio > 0) {

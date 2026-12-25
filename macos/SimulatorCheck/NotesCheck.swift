@@ -111,19 +111,31 @@ struct NotesCheck {
         precondition(editor.string == "First" && isBold())
         checkFormatting()
         precondition(notes.frame.width == 320)
-        if let output = ProcessInfo.processInfo.environment["NOTES_PREVIEW"] {
-            let rect = sidebar.frame.union(notes.frame)
-            if let rep = root.bitmapImageRepForCachingDisplay(in: rect) {
+        func checkBackdrop(_ mode: String) throws {
+            root.layoutSubtreeIfNeeded()
+            let rect = sidebar.frame.union(notes.isHidden ? panel.frame : notes.frame)
+            if #available(macOS 26, *) {
+                let glass = root.subviews.flatMap(\.subviews).compactMap { $0 as? NSGlassEffectView }.first!
+                precondition(glass.superview?.frame == rect && glass.cornerRadius == 10)
+                precondition(glass.frame == NSRect(x: 6, y: 0, width: rect.width - 12, height: rect.height - 6))
+                precondition(glass.superview?.hitTest(NSPoint(x: rect.midX, y: rect.midY)) == nil)
+            }
+            if let output = ProcessInfo.processInfo.environment["NOTES_PREVIEW"],
+               let rep = root.bitmapImageRepForCachingDisplay(in: rect) {
                 root.cacheDisplay(in: rect, to: rep)
-                try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: output))
+                let url = URL(fileURLWithPath: output)
+                let path = mode == "notes" ? url : url.deletingPathExtension().appendingPathExtension(mode + ".png")
+                try rep.representation(using: .png, properties: [:])?.write(to: path)
             }
         }
+        try checkBackdrop("notes")
         let split = sidebar.subviews.compactMap { $0 as? NSButton }.first { $0.toolTip == "Show side by side" }!
         split.performClick(nil)
         root.layoutSubtreeIfNeeded()
         precondition(!panel.isHidden && !notes.isHidden && notes.frame.maxX == panel.frame.minX)
         precondition(terminal.frame.maxX == notes.frame.minX && sidebar.frame.width == 790)
         precondition(terminal.frame.width == 610 && notes.frame.maxY == sidebar.frame.minY)
+        try checkBackdrop("split")
         resize(panel, by: 45)
         precondition(panel.frame.width == 515)
         window.setContentSize(NSSize(width: 800, height: 720))
@@ -146,6 +158,7 @@ struct NotesCheck {
         select(second, "leaf")
         precondition(!panel.isHidden && notes.isHidden && panel.frame.width == 515 && tabs.selectedSegment == 1)
         select(first, "main")
+        try checkBackdrop("simulator")
         tabs.selectedSegment = 0
         tabs.sendAction(tabs.action!, to: tabs.target)
         precondition(panel.isHidden && !notes.isHidden)
