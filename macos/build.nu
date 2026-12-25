@@ -19,6 +19,13 @@ def main [
         []
     }
 
+    # Do not write default.profraw into the caller's directory on exit.
+    let coverage = if $configuration == "ReleaseLocal" and $action == "build" {
+        ["ENABLE_CODE_COVERAGE=NO"]
+    } else {
+        []
+    }
+
     (^env -i
         $"HOME=($env.HOME)"
         "PATH=/usr/bin:/bin:/usr/sbin:/sbin"
@@ -27,6 +34,7 @@ def main [
         -scheme $scheme
         -configuration $configuration
         $"SYMROOT=($build_dir)"
+        ...$coverage
         ...$skip_testing
         $action)
 }
