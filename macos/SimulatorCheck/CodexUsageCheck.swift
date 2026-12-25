@@ -68,6 +68,7 @@ struct CodexUsageCheck {
             try await Task.sleep(nanoseconds: 1_100_000_000)
             root.layoutSubtreeIfNeeded()
             precondition(!bar.isHidden && bar.frame.height == 36)
+            precondition(bar.subviews.first?.frame == bar.bounds.insetBy(dx: 6, dy: 6))
             precondition(bar.frame.width == root.bounds.width && panel.frame.width == size)
             precondition(terminal.frame.minY == bar.frame.maxY && panel.frame.minY == bar.frame.maxY)
             precondition(terminal.frame.width == root.bounds.width - size)

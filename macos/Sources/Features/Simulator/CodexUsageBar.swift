@@ -41,11 +41,14 @@ final class CodexUsageBar: NSView {
         isHidden = true
         height.isActive = true
 
+        // Match the side and bottom gaps so both corner arcs share a center.
+        let margin: CGFloat = 6
+        let radius: CGFloat = 16 - margin
         let content: NSView
         let material: NSView
         if #available(macOS 26, *) {
             let glass = NSGlassEffectView()
-            glass.cornerRadius = 11
+            glass.cornerRadius = radius
             content = NSView()
             glass.contentView = content
             material = glass
@@ -54,20 +57,20 @@ final class CodexUsageBar: NSView {
             effect.material = .hudWindow
             effect.blendingMode = .withinWindow
             effect.wantsLayer = true
-            effect.layer?.cornerRadius = 11
+            effect.layer?.cornerRadius = radius
             effect.layer?.masksToBounds = true
             content = effect
             material = effect
         }
         material.translatesAutoresizingMaskIntoConstraints = false
         addSubview(material)
-        let inset = material.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10)
+        let inset = material.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -margin)
         inset.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            material.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            material.leadingAnchor.constraint(equalTo: leadingAnchor, constant: margin),
             inset,
             material.centerYAnchor.constraint(equalTo: centerYAnchor),
-            material.heightAnchor.constraint(equalToConstant: 28),
+            material.heightAnchor.constraint(equalToConstant: 36 - 2 * margin),
         ])
         notes.title = "Notes"
         notes.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
@@ -151,6 +154,7 @@ final class CodexUsageBar: NSView {
 
     @objc private func reload() {
         guard active, request == nil else { return }
+        nextRead = Date().addingTimeInterval(30)
         refresh.isEnabled = false
         if label.stringValue.isEmpty { display([], message: "Checking…") }
         request = Task { [weak self] in
@@ -163,7 +167,6 @@ final class CodexUsageBar: NSView {
                 let missing = error as? CodexUsageReader.Failure == .missingClient
                 self?.display([], message: missing ? "Client unavailable" : "Usage unavailable")
             }
-            self?.nextRead = Date().addingTimeInterval(180)
             self?.refresh.isEnabled = true
             self?.request = nil
         }
