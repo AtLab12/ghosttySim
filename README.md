@@ -3,6 +3,16 @@
   <br>GhosttySim
 </h1>
 
+<p align="center">
+  <a href="https://github.com/AtLab12/ghosttySim/releases/download/gsim-v0.1.0/GhosttySim-0.1.0-arm64.dmg"><img src="https://img.shields.io/badge/Download_GhosttySim_0.1.0-Apple_Silicon_%C2%B7_DMG-1454a3?style=for-the-badge&amp;logo=apple&amp;logoColor=white" alt="Download GhosttySim 0.1.0 for Apple Silicon (DMG)"></a>
+  <br>
+  <a href="https://github.com/AtLab12/ghosttySim/releases/tag/gsim-v0.1.0">Beta release notes and SHA-256 checksum</a>
+</p>
+
+**Install on macOS** — Open the DMG, drag GhosttySim into Applications, then launch it from there. It can coexist with Ghostty. The simulator requires Xcode and an installed iOS runtime. This beta was tested with Xcode 27.3 on Apple Silicon and uses private simulator interfaces that can change between Xcode versions.
+
+**First launch** — This beta is ad-hoc signed and has no Apple notarization. macOS may block it. Verify the checksum and review [Apple’s guidance for opening downloaded apps](https://support.apple.com/en-us/102445) before deciding whether to proceed. GhosttySim links the bundled CLI into `~/.local/bin` and the setup skill into `~/.agents/skills` and `~/.claude/skills`. It preserves existing files.
+
 GhosttySim is a macOS fork of Ghostty with an interactive iOS Simulator built into the terminal. The prototype lives on [`embedded-simulator-prototype`](https://github.com/AtLab12/ghosttySim/tree/embedded-simulator-prototype).
 
 - Press **⌘⇧S** to toggle a full-height panel on the right. Each Herdr workspace remembers its device and whether the panel is visible.
