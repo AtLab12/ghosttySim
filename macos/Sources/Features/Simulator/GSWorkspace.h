@@ -6,5 +6,6 @@
 @property(nonatomic, readonly, copy) NSString *key;
 @property(nonatomic, readonly, copy) NSString *workspaceLabel;
 @property(nonatomic, readonly, copy) NSString *checkout;
+@property(nonatomic, readonly, copy) NSString *sidebarKey;
 - (void)start;
 @end

@@ -114,7 +114,7 @@ static CGFloat clampWidth(CGFloat width) {
   NSButton *closeButton, *homeButton, *retry, *powerButton;
   NSTextField *status;
   GSScreen *screen;
-  NSString *scope;
+  NSString *scope, *layoutKey;
   NSLayoutConstraint *collapsed, *ideal;
   NSUInteger generation, stateQuery;
   BOOL openingForRun;
@@ -225,7 +225,7 @@ static CGFloat clampWidth(CGFloat width) {
       clampWidth(MIN(width, NSWidth(self.superview.bounds) - terminalReserve));
   [self.superview layoutSubtreeIfNeeded];
   if (finished)
-    [self save:YES device:self.settings[@"udid"]];
+    [self saveLayout:YES];
 }
 - (void)viewDidMoveToWindow {
   [super viewDidMoveToWindow];
@@ -301,20 +301,32 @@ static CGFloat clampWidth(CGFloat width) {
 - (NSDictionary *)settings {
   return [NSUserDefaults.standardUserDefaults dictionaryForKey:scope] ?: @{};
 }
-- (void)save:(BOOL)visible device:(NSString *)device {
-  [NSUserDefaults.standardUserDefaults setObject:@{
-    @"visible" : @(visible),
-    @"udid" : device ?: @"",
-    @"width" : @(ideal.constant)
-  }
-                                          forKey:scope];
+- (void)saveLayout:(BOOL)visible {
+  NSMutableDictionary *layout = [NSMutableDictionary dictionary];
+  if ([layoutKey isEqual:scope])
+    layout[@"udid"] = self.settings[@"udid"] ?: @"";
+  layout[@"visible"] = @(visible);
+  layout[@"width"] = @(ideal.constant);
+  [NSUserDefaults.standardUserDefaults setObject:layout forKey:layoutKey];
+}
+- (void)saveDevice:(NSString *)device {
+  NSMutableDictionary *settings = [self.settings mutableCopy];
+  settings[@"udid"] = device ?: @"";
+  [NSUserDefaults.standardUserDefaults setObject:settings forKey:scope];
 }
 - (void)restore {
   if (!self.window)
     return;
   scope = GSWorkspace.shared.key ?: @"sim.v1.standalone";
-  ideal.constant = clampWidth([self.settings[@"width"] doubleValue]);
-  self.hidden = ![self.settings[@"visible"] boolValue];
+  layoutKey = [GSWorkspace.shared.sidebarKey stringByAppendingString:@".simulator"]
+                  ?: scope;
+  NSDictionary *layout = [NSUserDefaults.standardUserDefaults dictionaryForKey:layoutKey];
+  // Seed the shared layout once from the first active workspace on upgrade.
+  NSDictionary *source = layout ?: self.settings;
+  ideal.constant = clampWidth([source[@"width"] doubleValue]);
+  self.hidden = ![source[@"visible"] boolValue];
+  if (!layout)
+    [self saveLayout:!self.hidden];
   collapsed.active = self.hidden;
   ideal.active = !self.hidden;
   if (self.didRestore)
@@ -355,7 +367,7 @@ static CGFloat clampWidth(CGFloat width) {
   return @{@"udid" : identifier, @"ready" : @YES};
 }
 - (void)toggle {
-  [self save:self.hidden device:self.settings[@"udid"]];
+  [self saveLayout:self.hidden];
   [self restore];
 }
 - (void)refresh {
@@ -430,11 +442,11 @@ static CGFloat clampWidth(CGFloat width) {
 - (void)selectPhone:(id)sender {
   NSString *identifier = picker.selectedItem.representedObject;
   if (!identifier) {
-    [self save:YES device:nil];
+    [self saveDevice:nil];
     [self refresh];
     return;
   }
-  [self save:YES device:identifier];
+  [self saveDevice:identifier];
   [self detach];
   if ([stopping containsObject:identifier]) {
     [self showStopped:identifier];

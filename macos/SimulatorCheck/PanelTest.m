@@ -74,19 +74,18 @@ int main() {
     NSCAssert(NSWidth(panel.frame) > 200 && NSHeight(panel.frame) == 700 &&
                   NSMaxX(panel.frame) == 1000,
               @"wrong frame");
+    CGFloat sharedWidth = NSWidth(panel.frame);
     focus(@"w2");
     [root layoutSubtreeIfNeeded];
-    NSCAssert(panel.hidden && ![panel valueForKey:@"screen"] &&
-                  NSWidth(panel.frame) == 0,
-              @"not collapsed");
-    [panel toggle];
+    NSCAssert(!panel.hidden && ![panel valueForKey:@"screen"] &&
+                  NSWidth(panel.frame) == sharedWidth,
+              @"workspace switch changed simulator layout");
     waitUntil(
         ^BOOL {
           return picker.enabled;
         },
         @"second picker");
     NSCAssert(picker.indexOfSelectedItem == 0, @"leaked selection");
-    [panel toggle];
     focus(@"w1");
     waitUntil(
         ^BOOL {

@@ -54,6 +54,9 @@ static NSDictionary *readMessage(FILE *file) {
   });
   return instance;
 }
+- (NSString *)sidebarKey {
+  return _key ? [@"GhosttySim.sidebar.v1." stringByAppendingString:_path] : nil;
+}
 - (NSString *)keyForID:(NSString *)identifier {
   return [NSString stringWithFormat:@"sim.v1.%@.%@", _path, identifier];
 }
