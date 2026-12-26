@@ -8,6 +8,14 @@ Drag the grip on the left edge of the panel to resize it from 380 to 700 points.
 
 This build uses private Xcode 27.3 interfaces for direct IOSurface import and input. Rotation, multitouch and full international keyboard translation are not implemented. There is no dependency on SurfaceLab or AXe. [AXe's private interface references](https://github.com/cameroncooke/AXe/tree/ecbc4f831eae81ae22d6566c9589ad48bd5f8ce8/Packages/IDBKit) informed the input layout. The app is separately identified as dev.atlab12.ghosttysim. Upstream Sparkle updates are disabled to preserve the feature. Ghostty’s usual config file locations still apply.
 
+## App run shortcut
+
+Press **⌘R** with a local Herdr terminal focused. GhosttySim looks for a pane named **App run** in the current tab. The first run uses the focused pane’s directory and keeps keyboard focus where it was. The new pane is a regular Herdr split, so you can resize or close it. A zoomed tab returns to its split layout so the output is visible.
+
+Keep **App run** dedicated to builds with an empty shell prompt between runs. Herdr submits `gsim run` as terminal input. Reuse preserves that pane’s current directory. If another process is in the foreground, the shortcut beeps and leaves it running. To stop it, focus that pane and press **Ctrl+C**.
+
+To check the shortcut, try a single pane, then side-by-side and stacked panes in separate tabs. Confirm the single-pane split spans the bottom, the other layouts get a bottom-right split, and the original pane keeps focus. Press **⌘R** during a build and after it finishes. Only the latter should start another build. Switch workspaces and check that each runs on its selected simulator. Outside Herdr, **⌘R** keeps its usual binding.
+
 ## Notes, Todos and Simulator
 
 In Herdr, click **Notes** or **Todos** in the footer, or use **⌘⇧N** for Notes, **⌘⌥T** for Todos and **⌘⇧S** for Simulator. Use the split icon to choose any two panels side by side. Click either tab to return to a single view. Switching tabs leaves a running simulator booted. Below 900 points of available width after the resource sidebar, a split temporarily shows one panel. Widening the window restores the split. Drag the left edge of a panel to resize it. Double-click to reset the width.

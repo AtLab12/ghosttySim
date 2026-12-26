@@ -28,6 +28,7 @@ GhosttySim is a macOS fork of Ghostty with an interactive iOS Simulator built in
 - Open workspace Notes with **⌘⇧N** or daily Todos with **⌘⌥T**. Use split view to show any two panels together.
 - The Herdr footer shows Codex usage, task progress, CPU and RAM. Open **Detailed stats** for a breakdown by workspace.
 - Green dots mark running simulators. Use the power button to shut down the selected device without opening Device Hub.
+- Press **⌘R** in Herdr to run `gsim run` in a native **App run** pane. It opens across the bottom of a single pane or in the bottom-right corner of a split tab. The shortcut reuses the pane once the previous command finishes.
 - Run **`gsim run`** to launch your project on the selected simulator. Set a global command or a project override outside your repository. The bundled **`gsim-setup`** agent skill can configure it from an example command.
 
 [Build GhosttySim](macos/SimulatorCheck/README.md#rebuild-on-apple-silicon) · [Configure gsim](macos/gsim/README.md)
