@@ -33,6 +33,7 @@ struct ResourceCheck {
         defer { withExtendedLifetime(window) {} }
         let root = window.contentView!
         let footer = CodexUsageBar(frame: .zero)
+        footer.setTodoProgress("Todos 3/7")
         let sidebar = ResourceSidebar(totals: footer.totals)
         let terminal = NSView()
         let panel = NSView()

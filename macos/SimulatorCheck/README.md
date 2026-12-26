@@ -8,17 +8,25 @@ Drag the grip on the left edge of the panel to resize it from 380 to 700 points.
 
 This build uses private Xcode 27.3 interfaces for direct IOSurface import and input. Rotation, multitouch and full international keyboard translation are not implemented. There is no dependency on SurfaceLab or AXe. [AXe's private interface references](https://github.com/cameroncooke/AXe/tree/ecbc4f831eae81ae22d6566c9589ad48bd5f8ce8/Packages/IDBKit) informed the input layout. The app is separately identified as dev.atlab12.ghosttysim. Upstream Sparkle updates are disabled to preserve the feature. Ghostty’s usual config file locations still apply.
 
-## Workspace notes and simulator tabs
+## Notes, Todos and Simulator
 
-In Herdr, click **Notes** in the footer or press **⌘⇧N**. The right sidebar has Notes and Simulator tabs. Use **⌘⇧S** for Simulator. Selecting a tab leaves a running simulator booted. The split icon shows Notes on the left and Simulator on the right. Click either tab to return to a single view. Below 900 points of available width after the resource sidebar, a split temporarily shows just the simulator. Widening the window restores the split. Drag the left edge of Notes to resize it between 280 and 700 points. Double-click to reset the width.
+In Herdr, click **Notes** or **Todos** in the footer, or use **⌘⇧N** for Notes, **⌘⌥T** for Todos and **⌘⇧S** for Simulator. Use the split icon to choose any two panels side by side. Click either tab to return to a single view. Switching tabs leaves a running simulator booted. Below 900 points of available width after the resource sidebar, a split temporarily shows one panel. Widening the window restores the split. Drag the left edge of a panel to resize it. Double-click to reset the width.
+
+### Daily todos
+
+All Herdr workspaces and worktrees share one local list in `~/Library/Application Support/GhosttySim/Todos/tasks.json`. Choose **New task**, enter a title, then optionally add a web link and formatted description. Use **⌘Return** to save or **Escape** to cancel. Click a title to edit it, **Desc** to preview a description, or **Link** to open the website in the default browser. Click the circle to complete or reopen a task. Use **…** to delete it.
+
+Each local calendar day starts with an empty **Today** list. Unfinished tasks from earlier days appear in **Delayed**, even after the Mac sleeps or the app restarts. Finish them there or use **… → Move to Today** to plan them again. Expand **Completed** to review past work. The footer shows tasks finished today out of those finished today plus those still on today's list. Open delayed tasks do not count toward the total.
+
+### Workspace notes
 
 The formatting toolbar supports font size, bold, italic, underline and strikethrough. With the editor focused use **⌘B**, **⌘I**, **⌘U**, **⌘+**, **⌘−**, **⌘Z** and **⌘⇧Z**. Escape returns focus to the terminal. If the old shared scratchpad contains text, use the import button to insert a copy at the selection.
 
 GhosttySim saves rich text locally in `~/Library/Application Support/GhosttySim/Notes` after 300 ms of inactivity and when switching workspaces. The index and panel preferences live in the app defaults. Each Herdr workspace, including a linked worktree workspace, owns a separate note. Closing the workspace deletes its note. Closing a tab in the sidebar, quitting the app or losing the socket connection preserves notes. A successful workspace list after reconnect removes notes for missing workspaces. Herdr exposes a session socket, workspace ID and optional checkout path. Reusing all three while GhosttySim is offline is indistinguishable from restoring the workspace.
 
-### Offscreen Notes check
+### Offscreen Notes and Todos check
 
-Run from the repository root. This uses synthetic workspace events and temporary notes without selecting a phone.
+Run from the repository root. This uses synthetic workspace events and temporary notes and tasks without selecting a phone.
 
 ```sh
 set -e
@@ -28,7 +36,7 @@ for file in "$base"/*.m; do
   xcrun clang -Wall -fobjc-arc -fmodules -I"$base" -c "$file" -o "$out/$(basename "$file").o"
 done
 printf '#import "GSPanel.h"\n#import "GSWorkspace.h"\n' > "$out/Notes.h"
-xcrun swiftc -import-objc-header "$out/Notes.h" -I "$base" "$base"/{WorkspaceNotes,WorkspaceSidebar,NotesPanel,CodexUsage,CodexUsageBar}.swift macos/SimulatorCheck/NotesCheck.swift "$out"/*.o -framework MetalKit -framework Metal -framework Cocoa -framework IOSurface -o "$out/NotesCheck"
+xcrun swiftc -import-objc-header "$out/Notes.h" -I "$base" "$base"/{TodoStore,TodoPanel,TodoForm,WorkspaceNotes,WorkspaceSidebar,NotesPanel,CodexUsage,CodexUsageBar}.swift macos/SimulatorCheck/NotesCheck.swift "$out"/*.o -framework MetalKit -framework Metal -framework Cocoa -framework IOSurface -o "$out/NotesCheck"
 "$out/NotesCheck"
 ```
 

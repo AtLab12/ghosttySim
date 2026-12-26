@@ -16,6 +16,7 @@ struct NotesCheck {
         UserDefaults.standard.set(["width": 620, "visible": true, "udid": "second"], forKey: second)
         defer {
             UserDefaults.standard.removeObject(forKey: layoutKey)
+            UserDefaults.standard.removeObject(forKey: "GhosttySim.sidebar.v1.\(session).todos")
             defaults.removePersistentDomain(forName: session)
             UserDefaults.standard.removeObject(forKey: first)
             UserDefaults.standard.removeObject(forKey: second)
@@ -33,7 +34,11 @@ struct NotesCheck {
                      forKey: "GhosttySim.workspaceNotes.v1")
         let store = WorkspaceNotes(defaults: defaults, folder: folder)
         let panel = GSPanel(frame: .zero)
-        let sidebar = WorkspaceSidebar(simulator: panel, store: store)
+        let taskFile = folder.appendingPathComponent("tasks.json")
+        var clock = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 10))!
+        let tasks = TodoStore(file: taskFile, now: { clock })
+        let sidebar = WorkspaceSidebar(simulator: panel, store: store, tasks: tasks)
+        let todos = sidebar.todos
         let notes = sidebar.notes
         let terminal = NSView()
         let footer = CodexUsageBar(frame: .zero)
@@ -59,7 +64,9 @@ struct NotesCheck {
         select(first, "main")
         root.addSubview(terminal)
         root.addSubview(panel)
-        footer.install(in: root, terminal: terminal, panel: panel, notesPanel: notes, header: sidebar)
+        todos.progressChanged = { footer.setTodoProgress($0) }
+        footer.toggleTodos = { _ = sidebar.toggleTodos() }
+        footer.install(in: root, terminal: terminal, panel: panel, notesPanel: notes, header: sidebar, todoPanel: todos)
         sidebar.attach(to: root, terminal: terminal)
         precondition(!sidebar.toggleNotes())
         sidebar.setHerdr(true)
@@ -113,7 +120,7 @@ struct NotesCheck {
         precondition(notes.frame.width == 320)
         func checkBackdrop(_ mode: String) throws {
             root.layoutSubtreeIfNeeded()
-            let rect = sidebar.frame.union(notes.isHidden ? panel.frame : notes.frame)
+            let rect = sidebar.frame.union(notes.isHidden ? (todos.isHidden ? panel.frame : todos.frame) : notes.frame)
             if #available(macOS 26, *) {
                 let glass = root.subviews.flatMap(\.subviews).compactMap { $0 as? NSGlassEffectView }.first!
                 precondition(glass.superview?.frame == rect && glass.cornerRadius == 10)
@@ -129,8 +136,10 @@ struct NotesCheck {
             }
         }
         try checkBackdrop("notes")
-        let split = sidebar.subviews.compactMap { $0 as? NSButton }.first { $0.toolTip == "Show side by side" }!
-        split.performClick(nil)
+        let split = sidebar.subviews.compactMap { $0 as? NSButton }.first { $0.toolTip == "Choose two panels" }!
+        let pair = NSMenuItem()
+        pair.tag = 1
+        sidebar.choosePair(pair)
         root.layoutSubtreeIfNeeded()
         precondition(!panel.isHidden && !notes.isHidden && notes.frame.maxX == panel.frame.minX)
         precondition(terminal.frame.maxX == notes.frame.minX && sidebar.frame.width == 790)
@@ -152,11 +161,11 @@ struct NotesCheck {
         precondition(!panel.isHidden && !notes.isHidden)
         precondition((panel.value(forKey: "settings") as? [String: Any])?["udid"] as? String == "first")
         let tabs = sidebar.subviews.compactMap { $0 as? NSSegmentedControl }.first!
-        tabs.selectedSegment = 1
+        tabs.selectedSegment = 2
         tabs.sendAction(tabs.action!, to: tabs.target)
         precondition(!panel.isHidden && notes.isHidden)
         select(second, "leaf")
-        precondition(!panel.isHidden && notes.isHidden && panel.frame.width == 515 && tabs.selectedSegment == 1)
+        precondition(!panel.isHidden && notes.isHidden && panel.frame.width == 515 && tabs.selectedSegment == 2)
         select(first, "main")
         try checkBackdrop("simulator")
         tabs.selectedSegment = 0
@@ -188,6 +197,78 @@ struct NotesCheck {
         precondition(sidebar.toggleNotes())
         select(first, "main")
         precondition(sidebar.isHidden && notes.isHidden && panel.isHidden)
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        func click(_ title: String) {
+            let buttons = views(todos).compactMap { $0 as? NSButton }
+            guard let button = buttons.first(where: { !$0.isHiddenOrHasHiddenAncestor && ($0.title == title || $0.toolTip == title) })
+            else { fatalError("Missing button " + title) }
+            button.performClick(nil)
+            root.layoutSubtreeIfNeeded()
+        }
+        let empty = NSAttributedString(string: "")
+        try tasks.save(id: nil, title: "Check staging build", link: "", details: empty)
+        try tasks.save(id: nil, title: "Prepare release notes", link: "", details: empty)
+        try tasks.apply(.toggle, to: tasks.items[1].id)
+        precondition(tasks.progress == "Todos 1/2")
+        clock = Calendar.current.date(byAdding: .day, value: 1, to: clock)!
+        tasks.refreshDay()
+        precondition(tasks.progress == "Todos 0/0" && tasks.delayed.count == 1)
+        precondition(sidebar.toggleTodos())
+        root.layoutSubtreeIfNeeded()
+        precondition(tabs.selectedSegment == 1 && !todos.isHidden && notes.isHidden && panel.isHidden)
+        click("New task")
+        let form = todos.subviews.compactMap { $0 as? TodoForm }.first!
+        click("Save task")
+        precondition(tasks.items.count == 2 && !form.isHidden)
+        form.title.stringValue = "Review pull request"
+        form.link.stringValue = "https://github.com/AtLab12/ghosttySim"
+        form.editor.string = "Check workspace switching and the simulator layout."
+        let submitEvent = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                                            timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                            characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
+        precondition(todos.handle(submitEvent))
+        precondition(tasks.progress == "Todos 0/1" && form.isHidden)
+        click("Desc")
+        precondition(form.isPreview && form.editor.string.hasPrefix("Check workspace"))
+        click("Edit")
+        form.title.stringValue = "Review sidebar changes"
+        click("Save task")
+        try tasks.save(id: nil, title: "Test keyboard shortcuts", link: "", details: empty)
+        try tasks.save(id: nil, title: "Update onboarding", link: "", details: empty)
+        click("Mark done")
+        precondition(tasks.progress == "Todos 1/3")
+        try tasks.save(id: nil, title: "Verify daily planner", link: "https://example.com",
+                       details: NSAttributedString(string: "Verify saved progress"))
+        click("New task")
+        try checkBackdrop("todos")
+        click("Cancel")
+        try tasks.apply(.delete, to: tasks.items.last!.id)
+        select(second, "leaf")
+        precondition(!todos.isHidden && tasks.progress == "Todos 1/3")
+        let indicator = views(footer).compactMap { $0 as? NSButton }.first { $0.title == "Todos 1/3" }!
+        precondition(!indicator.isHidden)
+        pair.tag = 2
+        sidebar.choosePair(pair)
+        precondition(!notes.isHidden && !todos.isHidden && panel.isHidden)
+        try checkBackdrop("notes-todos")
+        pair.tag = 0
+        sidebar.choosePair(pair)
+        precondition(notes.isHidden && !todos.isHidden && !panel.isHidden)
+        try checkBackdrop("todos-sim")
+        let old = tasks.delayed[0]
+        try tasks.apply(.moveToToday, to: old.id)
+        precondition(tasks.delayed.isEmpty && tasks.item(old.id)?.created == old.created)
+        try tasks.apply(.toggle, to: tasks.items[2].id)
+        precondition(tasks.progress == "Todos 0/4")
+        try tasks.apply(.delete, to: old.id)
+        let savedTasks = TodoStore(file: taskFile, now: { clock })
+        precondition(savedTasks.items == tasks.items && tasks.progress == "Todos 0/3")
+        precondition(savedTasks.planned.first?.title == "Review sidebar changes")
+        clock = Calendar.current.date(byAdding: .day, value: 5, to: clock)!
+        savedTasks.refreshDay()
+        precondition(savedTasks.planned.isEmpty && savedTasks.delayed.count == 3 && savedTasks.completed.count == 1)
+        precondition(DailyTodo.webURL("https://example.com") != nil && DailyTodo.webURL("file:///tmp/x") == nil)
+        print("PASS daily planning, history, editing, validation, footer, persistence and all split pairs")
         print("PASS shared layout, divider widths, device isolation, rich text, undo isolation, split, tabs, workspace restoration, reconnect and cleanup")
     }
 }
