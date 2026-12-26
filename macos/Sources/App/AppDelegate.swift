@@ -640,7 +640,7 @@ class AppDelegate: NSObject,
 
     /// This handles events from the NSEvent.addLocalEventMonitor. We use this so we can get
     /// events without any terminal windows open.
-    private func localEventHandler(_ event: NSEvent) -> NSEvent? {
+    @MainActor private func localEventHandler(_ event: NSEvent) -> NSEvent? {
         return switch event.type {
         case .keyDown:
             localEventKeyDown(event)
@@ -650,10 +650,37 @@ class AppDelegate: NSObject,
         }
     }
 
-    private func localEventKeyDown(_ event: NSEvent) -> NSEvent? {
+    @MainActor private var appRunPending = false
+
+    @MainActor private func runInHerdr() {
+        guard !appRunPending, let path = GSWorkspace.shared.socketPath,
+              let key = GSWorkspace.shared.key else { return }
+        appRunPending = true
+        Task {
+            defer { appRunPending = false }
+            let error = await Task.detached(priority: .userInitiated) {
+                AppRunPane(path: path, workspaceKey: key).run()
+            }.value
+            if let error {
+                Self.logger.error("App run: \(error, privacy: .public)")
+                NSSound.beep()
+            }
+        }
+    }
+
+    @MainActor private func localEventKeyDown(_ event: NSEvent) -> NSEvent? {
         if let controller = NSApp.keyWindow?.windowController as? TerminalController,
            let sidebar = controller.terminalViewContainer?.sidebar {
             if sidebar.notes.handle(event) || sidebar.todos.handle(event) { return nil }
+            if event.modifierFlags.intersection([.command, .option, .shift, .control]) == .command,
+               event.charactersIgnoringModifiers?.lowercased() == "r",
+               !controller.commandPaletteIsShowing,
+               let surface = controller.focusedSurface,
+               NSApp.keyWindow?.firstResponder === surface,
+               CodexUsageBar.isHerdr(surface.surfaceModel?.foregroundPID) {
+                if !event.isARepeat { runInHerdr() }
+                return nil
+            }
             if event.modifierFlags.intersection([.command, .option, .shift, .control]) == [.command, .option],
                event.characters(byApplyingModifiers: [])?.lowercased() == "t" {
                 if event.isARepeat || sidebar.toggleTodos() { return nil }
