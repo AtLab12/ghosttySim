@@ -4,12 +4,16 @@ private final class TodoList: NSView {
     override var isFlipped: Bool { true }
 }
 
+private final class TodoCaption: NSTextField {
+    var startsSection = true
+}
+
 private final class TodoRow: NSView {
     enum Action { case toggle, edit, preview, open, copyLink, move, delete }
     private let check = NSButton()
     private let title = NSButton()
     private let due = NSTextField(labelWithString: "")
-    var rowHeight: CGFloat { due.isHidden ? 38 : 54 }
+    var rowHeight: CGFloat { due.isHidden ? 30 : 46 }
     private let desc = NSButton()
     private let link = NSButton()
     private let more = NSButton()
@@ -26,7 +30,7 @@ private final class TodoRow: NSView {
         due.isHidden = done || item.plannedDay == today
         if !due.isHidden {
             due.stringValue = "Due " + TodoStore.displayDate(item.plannedDay)
-            due.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+            due.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
             due.textColor = delayed ? .systemOrange : .secondaryLabelColor
             addSubview(due)
         }
@@ -34,7 +38,7 @@ private final class TodoRow: NSView {
             button.target = self
             button.isBordered = false
             button.title = ""
-            button.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
+            button.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
             addSubview(button)
         }
         check.toolTip = done ? "Reopen task" : "Mark done"
@@ -45,7 +49,7 @@ private final class TodoRow: NSView {
         title.alignment = .left
         title.cell?.lineBreakMode = .byTruncatingTail
         title.attributedTitle = NSAttributedString(string: item.title, attributes: [
-            .font: NSFont.systemFont(ofSize: 16, weight: .medium),
+            .font: NSFont.systemFont(ofSize: 14, weight: .medium),
             .foregroundColor: done ? NSColor.secondaryLabelColor : NSColor.labelColor,
             .strikethroughStyle: done ? 1 : 0
         ])
@@ -82,10 +86,10 @@ private final class TodoRow: NSView {
     override func layout() {
         super.layout()
         let end = bounds.width
-        let y = bounds.height - 33
+        let y = bounds.height - 29
         check.frame = NSRect(x: 2, y: y, width: 26, height: 28)
         title.frame = NSRect(x: 32, y: y, width: max(0, end - 148), height: 28)
-        due.frame = NSRect(x: 30, y: 4, width: max(0, end - 32), height: 18)
+        due.frame = NSRect(x: 30, y: 3, width: max(0, end - 32), height: 16)
         desc.frame = NSRect(x: end - 113, y: y, width: 43, height: 28)
         link.frame = NSRect(x: end - 69, y: y, width: 42, height: 28)
         more.frame = NSRect(x: end - 26, y: y, width: 24, height: 28)
@@ -206,17 +210,28 @@ final class TodoPanel: NSView {
         let listWidth = scroll.contentSize.width
         var y: CGFloat = 0
         for row in list.subviews {
-            let height = (row as? TodoRow)?.rowHeight ?? 32
+            let height: CGFloat
+            if let task = row as? TodoRow {
+                height = task.rowHeight
+            } else if let caption = row as? TodoCaption {
+                if caption.startsSection && y > 0 { y += 12 }
+                height = caption.intrinsicContentSize.height
+            } else {
+                // Completed disclosure
+                y += 8
+                height = 26
+            }
             row.frame = NSRect(x: 0, y: y, width: listWidth, height: height)
-            y += height + 1
+            y += height
         }
         list.frame.size = NSSize(width: listWidth, height: y)
         divider.frame = NSRect(x: 0, y: 0, width: 7, height: top)
     }
 
-    private func caption(_ text: String, color: NSColor = .secondaryLabelColor) {
-        let field = NSTextField(labelWithString: "  " + text)
-        field.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
+    private func caption(_ text: String, color: NSColor = .secondaryLabelColor, startsSection: Bool = true) {
+        let field = TodoCaption(labelWithString: "  " + text)
+        field.startsSection = startsSection
+        field.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
         field.textColor = color
         field.lineBreakMode = .byTruncatingTail
         list.addSubview(field)
@@ -243,7 +258,8 @@ final class TodoPanel: NSView {
         let today = store.dueToday
         for item in today { add(item) }
         if today.isEmpty {
-            caption(store.fraction == "0/0" ? "Plan your day with New task." : "All done for today.")
+            caption(store.fraction == "0/0" ? "Plan your day with New task." : "All done for today.",
+                    startsSection: false)
         }
         let delayed = store.delayed
         if !delayed.isEmpty {
@@ -260,7 +276,7 @@ final class TodoPanel: NSView {
         let disclosure = NSButton(title: " Completed  \(done.count)", target: self, action: #selector(history))
         disclosure.isBordered = false
         disclosure.alignment = .left
-        disclosure.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
+        disclosure.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
         disclosure.image = NSImage(systemSymbolName: historyVisible ? "chevron.down" : "chevron.right",
                                    accessibilityDescription: nil)
         disclosure.imagePosition = .imageLeading
