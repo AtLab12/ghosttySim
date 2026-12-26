@@ -33,11 +33,12 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
         wantsLayer = true
         layer?.backgroundColor = NSColor.white.withAlphaComponent(0.045).cgColor
         layer?.cornerRadius = 9
-        heading.font = .systemFont(ofSize: 13, weight: .semibold)
+        heading.font = .systemFont(ofSize: 16, weight: .semibold)
         heading.lineBreakMode = .byTruncatingTail
         hint.textColor = .placeholderTextColor
-        hint.font = .systemFont(ofSize: 13)
+        hint.font = .systemFont(ofSize: 16)
         for field in [title, link] {
+            field.font = .systemFont(ofSize: 16)
             field.bezelStyle = .roundedBezel
             field.usesSingleLineMode = true
             field.delegate = self
@@ -60,7 +61,7 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
         for button in [cancel, save, trash] {
             button.target = self
             button.bezelStyle = .rounded
-            button.controlSize = .small
+            button.controlSize = .regular
         }
         trash.image = NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete task")
         trash.isBordered = false
@@ -69,7 +70,7 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
         save.action = #selector(submit)
         for view in [heading, title, link, formatting.toolbar, body, trash, cancel, save] { addSubview(view) }
         editor.addSubview(hint)
-        hint.frame = NSRect(x: 9, y: 6, width: 120, height: 18)
+        hint.frame = NSRect(x: 9, y: 6, width: 120, height: 22)
         title.nextKeyView = link
         link.nextKeyView = editor
     }
@@ -81,15 +82,15 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
         super.layout()
         let width = bounds.width
         let top = bounds.height
-        heading.frame = NSRect(x: 12, y: top - 26, width: max(0, width - 46), height: 18)
+        heading.frame = NSRect(x: 12, y: top - 30, width: max(0, width - 46), height: 22)
         trash.frame = NSRect(x: width - 34, y: top - 30, width: 25, height: 25)
-        title.frame = NSRect(x: 10, y: top - 59, width: max(0, width - 20), height: 25)
-        link.frame = NSRect(x: 10, y: top - 90, width: max(0, width - 20), height: 25)
+        title.frame = NSRect(x: 10, y: top - 66, width: max(0, width - 20), height: 29)
+        link.frame = NSRect(x: 10, y: top - 101, width: max(0, width - 20), height: 29)
         let toolbar = formatting.toolbar
-        toolbar.frame = NSRect(x: 10, y: top - 120, width: toolbar.fittingSize.width, height: 26)
-        body.frame = NSRect(x: 10, y: 44, width: max(0, width - 20), height: max(0, top - (isPreview ? 78 : 168)))
-        save.frame = NSRect(x: width - 102, y: 8, width: 94, height: 26)
-        cancel.frame = NSRect(x: width - 176, y: 8, width: 72, height: 26)
+        toolbar.frame = NSRect(x: 10, y: top - 131, width: toolbar.fittingSize.width, height: 26)
+        body.frame = NSRect(x: 10, y: 48, width: max(0, width - 20), height: max(0, top - (isPreview ? 86 : 183)))
+        save.frame = NSRect(x: width - 112, y: 8, width: 104, height: 32)
+        cancel.frame = NSRect(x: width - 198, y: 8, width: 84, height: 32)
     }
 
     func show(_ item: DailyTodo?, preview: Bool) throws {
@@ -121,7 +122,7 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
         editor.setSelectedRange(NSRange(location: 0, length: 0))
         editor.scrollToBeginningOfDocument(nil)
         if text.length == 0 {
-            editor.typingAttributes = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.textColor]
+            editor.typingAttributes = [.font: NSFont.systemFont(ofSize: 16), .foregroundColor: NSColor.textColor]
         }
         formatting.updateSize()
         hint.isHidden = text.length != 0

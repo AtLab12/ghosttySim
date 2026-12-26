@@ -24,7 +24,7 @@ private final class TodoRow: NSView {
             button.target = self
             button.isBordered = false
             button.title = ""
-            button.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
+            button.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
             addSubview(button)
         }
         check.toolTip = done ? "Reopen task" : "Mark done"
@@ -35,7 +35,7 @@ private final class TodoRow: NSView {
         title.alignment = .left
         title.cell?.lineBreakMode = .byTruncatingTail
         title.attributedTitle = NSAttributedString(string: item.title, attributes: [
-            .font: NSFont.systemFont(ofSize: 13, weight: .medium),
+            .font: NSFont.systemFont(ofSize: 16, weight: .medium),
             .foregroundColor: done ? NSColor.secondaryLabelColor : NSColor.labelColor,
             .strikethroughStyle: done ? 1 : 0
         ])
@@ -72,11 +72,11 @@ private final class TodoRow: NSView {
     override func layout() {
         super.layout()
         let end = bounds.width
-        check.frame = NSRect(x: 2, y: 3, width: 26, height: 26)
-        title.frame = NSRect(x: 32, y: 3, width: max(0, end - 142), height: 26)
-        desc.frame = NSRect(x: end - 107, y: 4, width: 40, height: 24)
-        link.frame = NSRect(x: end - 65, y: 4, width: 38, height: 24)
-        more.frame = NSRect(x: end - 26, y: 4, width: 24, height: 24)
+        check.frame = NSRect(x: 2, y: 5, width: 26, height: 28)
+        title.frame = NSRect(x: 32, y: 5, width: max(0, end - 148), height: 28)
+        desc.frame = NSRect(x: end - 113, y: 5, width: 43, height: 28)
+        link.frame = NSRect(x: end - 69, y: 5, width: 42, height: 28)
+        more.frame = NSRect(x: end - 26, y: 5, width: 24, height: 28)
     }
 
     @objc private func actions() { menu?.popUp(positioning: nil, at: NSPoint(x: 0, y: 0), in: more) }
@@ -119,14 +119,14 @@ final class TodoPanel: NSView {
         widthAnchor.constraint(greaterThanOrEqualToConstant: 0).isActive = true
         preferred.priority = .init(NSLayoutConstraint.Priority.windowSizeStayPut.rawValue - 3)
         minimum.priority = .init(951)
-        heading.font = .systemFont(ofSize: 16, weight: .semibold)
-        date.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        heading.font = .systemFont(ofSize: 19, weight: .semibold)
+        date.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
         date.textColor = .secondaryLabelColor
         create.title = "New task"
         create.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
         create.imagePosition = .imageLeading
         create.bezelStyle = .rounded
-        create.controlSize = .small
+        create.controlSize = .regular
         create.target = self
         create.action = #selector(newTask)
         scroll.drawsBackground = false
@@ -185,16 +185,16 @@ final class TodoPanel: NSView {
         super.layout()
         let top = bounds.height
         let width = max(0, bounds.width - 28)
-        heading.frame = NSRect(x: 18, y: top - 34, width: 55, height: 24)
-        date.frame = NSRect(x: 76, y: top - 31, width: 88, height: 18)
-        create.frame = NSRect(x: bounds.width - 112, y: top - 36, width: 98, height: 28)
-        let bottom = form.isHidden ? 8 : max(0, min(top - 88, form.isPreview ? 200 : 298))
+        heading.frame = NSRect(x: 18, y: top - 36, width: 61, height: 26)
+        date.frame = NSRect(x: 82, y: top - 33, width: 90, height: 20)
+        create.frame = NSRect(x: bounds.width - 122, y: top - 38, width: 108, height: 32)
+        let bottom = form.isHidden ? 8 : max(0, min(top - 88, form.isPreview ? 210 : 314))
         form.frame = NSRect(x: 14, y: 8, width: width, height: max(0, bottom - 12))
         scroll.frame = NSRect(x: 14, y: bottom, width: width, height: max(0, top - bottom - 48))
         let listWidth = scroll.contentSize.width
         var y: CGFloat = 0
         for row in list.subviews {
-            let height: CGFloat = row is TodoRow ? 33 : 29
+            let height: CGFloat = row is TodoRow ? 38 : 32
             row.frame = NSRect(x: 0, y: y, width: listWidth, height: height)
             y += height + 1
         }
@@ -204,7 +204,7 @@ final class TodoPanel: NSView {
 
     private func caption(_ text: String, color: NSColor = .secondaryLabelColor) {
         let field = NSTextField(labelWithString: "  " + text)
-        field.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
+        field.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
         field.textColor = color
         field.lineBreakMode = .byTruncatingTail
         list.addSubview(field)
@@ -242,7 +242,7 @@ final class TodoPanel: NSView {
         let disclosure = NSButton(title: " Completed  \(done.count)", target: self, action: #selector(history))
         disclosure.isBordered = false
         disclosure.alignment = .left
-        disclosure.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
+        disclosure.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
         disclosure.image = NSImage(systemSymbolName: historyVisible ? "chevron.down" : "chevron.right",
                                    accessibilityDescription: nil)
         disclosure.imagePosition = .imageLeading
