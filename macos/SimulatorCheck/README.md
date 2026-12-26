@@ -2,6 +2,8 @@
 
 Use a normal terminal window and a single local Herdr session. Start Herdr as usual. Press **⌘⇧S**, then pick an installed iOS simulator in the top bar. Each Herdr workspace keeps its own selected device. The sidebar layout is shared across workspaces and worktrees in the same Herdr session. Switching keeps the same tab, split view or closed state and preserves both panel widths. On upgrade, the first active workspace supplies the initial layout. Hiding or changing workspaces detaches the display without shutting down the phone. A workspace without a saved selection starts collapsed. Use the house button, Escape while the phone has focus, or right-click for Home. Click the terminal to return keyboard input.
 
+Click the camera next to Home to save a full-resolution PNG of the selected simulator to Downloads. A checkmark confirms the save. Resizing or scrolling the panel does not crop the screenshot.
+
 A green dot in the picker marks each booted simulator. Status refreshes when the panel opens, when the picker opens and when GhosttySim becomes active. Choose a running device and click the power button beside Home to shut it down. Confirming stops apps on that device across all workspaces. It does not erase the simulator. The panel remembers the selection and shows **Start** when you return. Click **Start**, select the device again or use `gsim run` to boot it.
 
 Drag the grip on the left edge of the panel to resize it from 380 to 700 points. Double-click to reset. The panel leaves 240 points for the terminal, so narrow windows can temporarily limit its size. Scroll vertically over the enlarged display to reach the rest of the phone. The app listens to the local Herdr socket even if the shell in this window is not attached. When the socket is unavailable, the panel uses a separate standalone preference. Named sessions require setting HERDR_SESSION or HERDR_SOCKET_PATH when launching the Mac app. Multiple simultaneous Herdr clients with independent focus are outside this version’s scope.
@@ -66,6 +68,17 @@ Requires the iPhone 17 Pro iOS 26.5 simulator, Herdr at ~/.local/bin/herdr, and 
 base=macos/Sources/Features/Simulator
 xcrun clang -Wall -fobjc-arc -fmodules -I"$base" macos/SimulatorCheck/PanelTest.m "$base"/*.m -framework MetalKit -framework Metal -framework Cocoa -framework IOSurface -o /tmp/PanelTest
 /tmp/PanelTest
+```
+
+## Screenshot test
+
+Set `TEST_UDID` to an already booted iPhone simulator. This checks both toolbar layouts, verifies two full-resolution PNGs in a temporary directory, tests an unavailable destination and removes the test captures.
+
+```sh
+base=macos/Sources/Features/Simulator
+out=$(mktemp -d)
+xcrun clang -Wall -fobjc-arc -fmodules -I"$base" macos/SimulatorCheck/ScreenshotTest.m "$base"/*.m -framework MetalKit -framework Metal -framework Cocoa -framework IOSurface -o "$out/ScreenshotTest"
+"$out/ScreenshotTest" "$TEST_UDID"
 ```
 
 ## Simulator power test
