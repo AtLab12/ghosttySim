@@ -218,6 +218,7 @@ struct NotesCheck {
         precondition(tabs.selectedSegment == 1 && !todos.isHidden && notes.isHidden && panel.isHidden)
         click("New task")
         let form = todos.subviews.compactMap { $0 as? TodoForm }.first!
+        precondition(form.dueDay == tasks.today)
         click("Save task")
         precondition(tasks.items.count == 2 && !form.isHidden)
         form.title.stringValue = "Review pull request"
@@ -246,7 +247,38 @@ struct NotesCheck {
         try checkBackdrop("todos-narrow")
         resize(todos, by: 80)
         click("Cancel")
-        try tasks.apply(.delete, to: tasks.items.last!.id)
+        func chooseDueDate(_ date: Date) {
+            form.dueDate.dateValue = date
+            form.dueDate.sendAction(form.dueDate.action!, to: form.dueDate.target)
+            precondition(form.hasChanges)
+        }
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: clock)!
+        let nextWeek = Calendar.current.date(byAdding: .day, value: 7, to: clock)!
+        click("New task")
+        form.title.stringValue = "Ship release"
+        chooseDueDate(nextWeek)
+        click("Save task")
+        precondition(tasks.planned.count == 1 && tasks.delayed.count == 1 && tasks.progress == "Todos 1/4")
+        let future = tasks.planned[0]
+        click("Verify daily planner")
+        precondition(form.dueDay == tasks.today)
+        chooseDueDate(tomorrow)
+        click("Save task")
+        precondition(tasks.progress == "Todos 1/3" && tasks.planned.map(\.plannedDay) ==
+                     [TodoStore.day(tomorrow), TodoStore.day(nextWeek)])
+        let rescheduled = tasks.planned[0]
+        let headers = views(todos).compactMap { ($0 as? NSTextField)?.stringValue }
+            .filter { $0.hasPrefix("  ") }
+        precondition(headers == ["  TODAY  1/3", "  DELAYED  1", "  PLANNED TASKS  2"])
+        try checkBackdrop("due-dates")
+        click("Ship release")
+        precondition(form.dueDay == future.plannedDay)
+        try tasks.apply(.moveToToday, to: future.id)
+        precondition(form.dueDay == tasks.today)
+        click("Save task")
+        precondition(tasks.dueToday.last?.id == future.id && tasks.progress == "Todos 1/4")
+        try tasks.apply(.delete, to: future.id)
+        try tasks.apply(.delete, to: rescheduled.id)
         select(second, "leaf")
         precondition(!todos.isHidden && tasks.progress == "Todos 1/3")
         let indicator = views(footer).compactMap { $0 as? NSButton }.first { $0.title == "Todos 1/3" }!
@@ -267,10 +299,30 @@ struct NotesCheck {
         try tasks.apply(.delete, to: old.id)
         let savedTasks = TodoStore(file: taskFile, now: { clock })
         precondition(savedTasks.items == tasks.items && tasks.progress == "Todos 0/3")
-        precondition(savedTasks.planned.first?.title == "Review sidebar changes")
-        clock = Calendar.current.date(byAdding: .day, value: 5, to: clock)!
-        savedTasks.refreshDay()
-        precondition(savedTasks.planned.isEmpty && savedTasks.delayed.count == 3 && savedTasks.completed.count == 1)
+        precondition(savedTasks.dueToday.first?.title == "Review sidebar changes")
+        try tasks.save(id: nil, title: "Due tomorrow", link: "", details: empty, dueDay: TodoStore.day(tomorrow))
+        let scheduled = tasks.planned[0]
+        try tasks.save(id: nil, title: "Finished early", link: "", details: empty, dueDay: scheduled.plannedDay)
+        try tasks.apply(.toggle, to: tasks.items.last!.id)
+        precondition(tasks.planned == [scheduled])
+        if todos.isHidden { precondition(sidebar.toggleTodos()) }
+        root.layoutSubtreeIfNeeded()
+        click("New task")
+        clock = tomorrow
+        NotificationCenter.default.post(name: .NSCalendarDayChanged, object: nil)
+        precondition(form.dueDay == TodoStore.day(clock))
+        precondition(tasks.dueToday == [scheduled] && tasks.planned.isEmpty && tasks.progress == "Todos 0/1")
+        precondition(tasks.delayed.count == 3 && tasks.completed.count == 2)
+        chooseDueDate(nextWeek)
+        clock = Calendar.current.date(byAdding: .day, value: 4, to: clock)!
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
+        precondition(form.dueDay == TodoStore.day(nextWeek))
+        precondition(tasks.dueToday.isEmpty && tasks.delayed.last == scheduled && tasks.progress == "Todos 0/0")
+        let reopened = TodoStore(file: taskFile, now: { clock })
+        precondition(reopened.delayed == tasks.delayed && reopened.completed == tasks.completed)
+        try reopened.apply(.toggle, to: scheduled.id)
+        precondition(reopened.delayed.count == 3 && reopened.progress == "Todos 1/1")
+        print("PASS due dates, rescheduling, planned order, midnight, wake and relaunch")
         precondition(DailyTodo.webURL("https://example.com") != nil && DailyTodo.webURL("file:///tmp/x") == nil)
         print("PASS daily planning, history, editing, validation, footer, persistence and all split pairs")
         print("PASS shared layout, divider widths, device isolation, rich text, undo isolation, split, tabs, workspace restoration, reconnect and cleanup")

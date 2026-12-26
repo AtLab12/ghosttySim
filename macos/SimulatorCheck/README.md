@@ -14,9 +14,9 @@ In Herdr, click **Notes** or **Todos** in the footer, or use **⌘⇧N** for Not
 
 ### Daily todos
 
-All Herdr workspaces and worktrees share one local list in `~/Library/Application Support/GhosttySim/Todos/tasks.json`. Choose **New task**, enter a title, then optionally add a web link and formatted description. Use **⌘Return** to save or **Escape** to cancel. Click a title to edit it, **Desc** to preview a description, or **Link** to open the website in the default browser. Click the circle to complete or reopen a task. Use **…** to delete it.
+All Herdr workspaces and worktrees share one local list in `~/Library/Application Support/GhosttySim/Todos/tasks.json`. Choose **New task** and enter a title. **Due date** defaults to today. Click the date to choose another day. A web link and formatted description are optional. Use **⌘Return** to save or **Escape** to cancel. Click a title to edit it, **Desc** to preview a description, or **Link** to open the website in the default browser. Click the circle to complete or reopen a task. Use **…** to delete it.
 
-Each local calendar day starts with an empty **Today** list. Unfinished tasks from earlier days appear in **Delayed**, even after the Mac sleeps or the app restarts. Finish them there or use **… → Move to Today** to plan them again. Expand **Completed** to review past work. The footer shows tasks finished today out of those finished today plus those still on today's list. Open delayed tasks do not count toward the total.
+Open tasks appear in **Today**, **Delayed**, then **Planned tasks**. Future tasks are sorted by due date. On their due date they move to **Today**. The next local calendar day, unfinished tasks move to **Delayed**. These groups also update after waking the Mac or reopening the app. Click the task title to change its due date, or use **… → Move to Today**. Expand **Completed** to review past work. The footer counts tasks finished today out of those finished today plus those still due today.
 
 ### Workspace notes
 
