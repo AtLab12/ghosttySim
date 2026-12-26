@@ -10,6 +10,14 @@ Drag the grip on the left edge of the panel to resize it from 380 to 700 points.
 
 This build uses private Xcode 27.3 interfaces for direct IOSurface import and input. Rotation, multitouch and full international keyboard translation are not implemented. There is no dependency on SurfaceLab or AXe. [AXe's private interface references](https://github.com/cameroncooke/AXe/tree/ecbc4f831eae81ae22d6566c9589ad48bd5f8ce8/Packages/IDBKit) informed the input layout. The app is separately identified as dev.atlab12.ghosttysim. Upstream Sparkle updates are disabled to preserve the feature. Ghostty’s usual config file locations still apply.
 
+## Homebrew updates
+
+The [Homebrew tap](https://github.com/AtLab12/homebrew-ghosttysim#finder-and-the-dock) adds a launcher and an update prompt when it builds GhosttySim from the release source. The standalone DMG updates manually.
+
+- **Existing managed app** — Run `brew update && brew upgrade ghosttysim` inside GhosttySim. Wait for the build to finish. Choose **Restart** to reopen the new version, or **Later** to install when you next quit. Finish important work before restarting.
+- **Migrating from the old Homebrew shortcut** — Quit GhosttySim and run `brew update && brew upgrade ghosttysim && ghosttysim` in Terminal.app once. The launcher converts the old shortcut into a managed app in `~/Applications`. If your Dock icon points to a versioned Homebrew folder, pin the managed app once.
+- **Upgrading while the app is closed** — Run `ghosttysim` to sync and open the new version. If you open the existing copy from the Dock, it will offer the update.
+
 ## App run shortcut
 
 Press **⌘R** with a local Herdr terminal focused. GhosttySim looks for a pane named **App run** in the current tab. The first run uses the focused pane’s directory and keeps keyboard focus where it was. The new pane is a regular Herdr split, so you can resize or close it. A zoomed tab returns to its split layout so the output is visible.
