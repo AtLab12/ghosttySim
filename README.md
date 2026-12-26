@@ -16,7 +16,9 @@ brew install atlab12/ghosttysim/ghosttysim
 ghosttysim
 ```
 
-To upgrade, quit GhosttySim and run `brew update && brew upgrade ghosttysim`. The tap checks for new public releases hourly. Homebrew installs a separate copy and leaves the DMG installation in Applications untouched.
+**Upgrading from the old Homebrew shortcut?** Quit GhosttySim once, then run `brew update && brew upgrade ghosttysim && ghosttysim` in Terminal.app. Starting with Homebrew revision `2.2.0_1`, the launcher converts the old shortcut to a managed app in `~/Applications`. Pin that app to the Dock once. The DMG copy in `/Applications` stays separate.
+
+For future updates, run `brew update && brew upgrade ghosttysim` inside GhosttySim. Choose **Restart** after the build finishes or **Later** to install on the next normal quit. [See how Homebrew updates work](https://github.com/AtLab12/homebrew-ghosttysim#future-upgrades).
 
 **Install from the DMG** — Open the DMG, drag GhosttySim into Applications, then launch it from there. It can coexist with Ghostty. The simulator requires Xcode and an installed iOS runtime. This beta was tested with Xcode 27.3 on Apple Silicon and uses private simulator interfaces that can change between Xcode versions.
 
