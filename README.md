@@ -9,9 +9,18 @@
   <a href="https://github.com/AtLab12/ghosttySim/releases/latest">Latest release notes and SHA-256 checksum</a>
 </p>
 
-**Install on macOS** — Open the DMG, drag GhosttySim into Applications, then launch it from there. It can coexist with Ghostty. The simulator requires Xcode and an installed iOS runtime. This beta was tested with Xcode 27.3 on Apple Silicon and uses private simulator interfaces that can change between Xcode versions.
+**Build locally with Homebrew on Apple Silicon** — Install full Xcode 27 or later, current Command Line Tools and the Metal toolchain first. See the [Homebrew guide](https://github.com/AtLab12/homebrew-ghosttysim#readme) for setup and Finder integration.
 
-**First launch** — This beta is ad-hoc signed and has no Apple notarization. macOS may block it. Verify the checksum and review [Apple’s guidance for opening downloaded apps](https://support.apple.com/en-us/102445) before deciding whether to proceed. GhosttySim links the bundled CLI into `~/.local/bin` and the setup skill into `~/.agents/skills` and `~/.claude/skills`. It preserves existing files.
+```sh
+brew install atlab12/ghosttysim/ghosttysim
+ghosttysim
+```
+
+To upgrade, quit GhosttySim and run `brew update && brew upgrade ghosttysim`. The tap checks for new public releases hourly. Homebrew installs a separate copy and leaves the DMG installation in Applications untouched.
+
+**Install from the DMG** — Open the DMG, drag GhosttySim into Applications, then launch it from there. It can coexist with Ghostty. The simulator requires Xcode and an installed iOS runtime. This beta was tested with Xcode 27.3 on Apple Silicon and uses private simulator interfaces that can change between Xcode versions.
+
+**First launch from the DMG installation** — This beta is ad-hoc signed and has no Apple notarization. macOS may block it. Verify the checksum and review [Apple’s guidance for opening downloaded apps](https://support.apple.com/en-us/102445) before deciding whether to proceed. GhosttySim links the bundled CLI into `~/.local/bin` and the setup skill into `~/.agents/skills` and `~/.claude/skills`. It preserves existing files.
 
 GhosttySim is a macOS fork of Ghostty with an interactive iOS Simulator built into the terminal. The prototype lives on [`embedded-simulator-prototype`](https://github.com/AtLab12/ghosttySim/tree/embedded-simulator-prototype).
 
