@@ -8,18 +8,28 @@ private final class TodoRow: NSView {
     enum Action { case toggle, edit, preview, open, copyLink, move, delete }
     private let check = NSButton()
     private let title = NSButton()
+    private let due = NSTextField(labelWithString: "")
+    var rowHeight: CGFloat { due.isHidden ? 38 : 54 }
     private let desc = NSButton()
     private let link = NSButton()
     private let more = NSButton()
     private let action: (Action) -> Void
 
-    init(item: DailyTodo, delayed: Bool, selected: Bool, action: @escaping (Action) -> Void) {
+    init(item: DailyTodo, today: String, selected: Bool, action: @escaping (Action) -> Void) {
         self.action = action
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 7
         if selected { layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.18).cgColor }
         let done = item.completedDay != nil
+        let delayed = !done && item.plannedDay < today
+        due.isHidden = done || item.plannedDay == today
+        if !due.isHidden {
+            due.stringValue = "Due " + TodoStore.displayDate(item.plannedDay)
+            due.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+            due.textColor = delayed ? .systemOrange : .secondaryLabelColor
+            addSubview(due)
+        }
         for button in [check, title, desc, link, more] {
             button.target = self
             button.isBordered = false
@@ -39,7 +49,7 @@ private final class TodoRow: NSView {
             .foregroundColor: done ? NSColor.secondaryLabelColor : NSColor.labelColor,
             .strikethroughStyle: done ? 1 : 0
         ])
-        title.toolTip = delayed ? "\(item.title) · Planned \(TodoStore.displayDate(item.plannedDay))" : item.title
+        title.toolTip = item.title + " · Due " + TodoStore.displayDate(item.plannedDay)
         title.action = #selector(edit)
         desc.title = "Desc"
         desc.action = #selector(preview)
@@ -58,7 +68,7 @@ private final class TodoRow: NSView {
         }
         add("Edit task…", #selector(edit))
         add(done ? "Reopen" : "Mark done", #selector(mark))
-        if delayed || done { add("Move to Today", #selector(moveToday)) }
+        if item.plannedDay != today || done { add("Move to Today", #selector(moveToday)) }
         if link.isEnabled { add("Copy link", #selector(copyLink)) }
         menu.addItem(.separator())
         add("Delete task…", #selector(removeTask))
@@ -72,11 +82,13 @@ private final class TodoRow: NSView {
     override func layout() {
         super.layout()
         let end = bounds.width
-        check.frame = NSRect(x: 2, y: 5, width: 26, height: 28)
-        title.frame = NSRect(x: 32, y: 5, width: max(0, end - 148), height: 28)
-        desc.frame = NSRect(x: end - 113, y: 5, width: 43, height: 28)
-        link.frame = NSRect(x: end - 69, y: 5, width: 42, height: 28)
-        more.frame = NSRect(x: end - 26, y: 5, width: 24, height: 28)
+        let y = bounds.height - 33
+        check.frame = NSRect(x: 2, y: y, width: 26, height: 28)
+        title.frame = NSRect(x: 32, y: y, width: max(0, end - 148), height: 28)
+        due.frame = NSRect(x: 30, y: 4, width: max(0, end - 32), height: 18)
+        desc.frame = NSRect(x: end - 113, y: y, width: 43, height: 28)
+        link.frame = NSRect(x: end - 69, y: y, width: 42, height: 28)
+        more.frame = NSRect(x: end - 26, y: y, width: 24, height: 28)
     }
 
     @objc private func actions() { menu?.popUp(positioning: nil, at: NSPoint(x: 0, y: 0), in: more) }
@@ -188,13 +200,13 @@ final class TodoPanel: NSView {
         heading.frame = NSRect(x: 18, y: top - 36, width: 61, height: 26)
         date.frame = NSRect(x: 82, y: top - 33, width: 90, height: 20)
         create.frame = NSRect(x: bounds.width - 122, y: top - 38, width: 108, height: 32)
-        let bottom = form.isHidden ? 8 : max(0, min(top - 88, form.isPreview ? 210 : 314))
+        let bottom = form.isHidden ? 8 : max(0, min(top - 88, form.isPreview ? 210 : 349))
         form.frame = NSRect(x: 14, y: 8, width: width, height: max(0, bottom - 12))
         scroll.frame = NSRect(x: 14, y: bottom, width: width, height: max(0, top - bottom - 48))
         let listWidth = scroll.contentSize.width
         var y: CGFloat = 0
         for row in list.subviews {
-            let height: CGFloat = row is TodoRow ? 38 : 32
+            let height = (row as? TodoRow)?.rowHeight ?? 32
             row.frame = NSRect(x: 0, y: y, width: listWidth, height: height)
             y += height + 1
         }
@@ -211,6 +223,7 @@ final class TodoPanel: NSView {
     }
 
     @objc private func reload() {
+        form.refreshDueDay(from: store)
         progressChanged?(store.progress)
         date.stringValue = TodoStore.displayDate(store.today)
         list.subviews.forEach { $0.removeFromSuperview() }
@@ -220,22 +233,27 @@ final class TodoPanel: NSView {
             caption("Cannot read saved tasks", color: .systemOrange)
             return
         }
-        if let id = form.id, store.item(id) == nil { form.close() }
-        func add(_ item: DailyTodo, delayed: Bool = false) {
-            let row = TodoRow(item: item, delayed: delayed, selected: item.id == form.id) { [weak self] action in
+        func add(_ item: DailyTodo) {
+            let row = TodoRow(item: item, today: store.today, selected: item.id == form.id) { [weak self] action in
                 self?.perform(action, id: item.id)
             }
             list.addSubview(row)
         }
         caption("TODAY  " + store.fraction)
-        for item in store.planned { add(item) }
-        if store.planned.isEmpty {
+        let today = store.dueToday
+        for item in today { add(item) }
+        if today.isEmpty {
             caption(store.fraction == "0/0" ? "Plan your day with New task." : "All done for today.")
         }
         let delayed = store.delayed
         if !delayed.isEmpty {
             caption("DELAYED  \(delayed.count)", color: .systemOrange)
-            for item in delayed { add(item, delayed: true) }
+            for item in delayed { add(item) }
+        }
+        let planned = store.planned
+        if !planned.isEmpty {
+            caption("PLANNED TASKS  \(planned.count)")
+            for item in planned { add(item) }
         }
         let done = store.completed
         guard !done.isEmpty else { return }
@@ -272,7 +290,8 @@ final class TodoPanel: NSView {
             guard alert.runModal() == .alertSecondButtonReturn else { return }
         }
         do {
-            try form.show(item, preview: preview)
+            store.refreshDay()
+            try form.show(item, preview: preview, dueDay: item?.plannedDay ?? store.today)
             reload()
         } catch { NSAlert(error: error).runModal() }
     }
@@ -285,8 +304,9 @@ final class TodoPanel: NSView {
 
     private func save() {
         do {
+            store.refreshDay()
             try store.save(id: form.id, title: form.title.stringValue, link: form.link.stringValue,
-                           details: form.editor.attributedString())
+                           details: form.editor.attributedString(), dueDay: form.dueDay)
             dismiss()
         } catch { form.error(error.localizedDescription) }
     }

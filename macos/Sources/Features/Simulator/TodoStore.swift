@@ -3,6 +3,7 @@ import AppKit
 struct DailyTodo: Codable, Equatable, Identifiable {
     let id: UUID
     let created: Date
+    // Local due date in yyyy-MM-dd, using the original storage key for existing tasks.
     var plannedDay: String
     var completedDay: String?
     var title: String
@@ -60,11 +61,19 @@ final class TodoStore: NSObject {
                                                           name: NSWorkspace.didWakeNotification, object: nil)
     }
 
-    private static func day(_ date: Date) -> String {
+    static func day(_ date: Date, in zone: TimeZone = .current) -> String {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .current
+        calendar.timeZone = zone
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
+    }
+
+    static func date(for day: String) -> Date? {
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        // Noon avoids daylight saving transitions at midnight.
+        let calendar = Calendar(identifier: .gregorian)
+        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
     }
 
     static func displayDate(_ day: String) -> String {
@@ -82,14 +91,19 @@ final class TodoStore: NSObject {
         NotificationCenter.default.post(name: Self.changed, object: self)
     }
 
-    var planned: [DailyTodo] { items.filter { $0.completedDay == nil && $0.plannedDay == today } }
-    var delayed: [DailyTodo] { items.filter { $0.completedDay == nil && $0.plannedDay != today } }
+    var dueToday: [DailyTodo] { items.filter { $0.completedDay == nil && $0.plannedDay == today } }
+    var delayed: [DailyTodo] {
+        items.filter { $0.completedDay == nil && $0.plannedDay < today }.sorted { $0.plannedDay < $1.plannedDay }
+    }
+    var planned: [DailyTodo] {
+        items.filter { $0.completedDay == nil && $0.plannedDay > today }.sorted { $0.plannedDay < $1.plannedDay }
+    }
     var completed: [DailyTodo] { items.filter { $0.completedDay != nil } }
     var progress: String { loadFailed ? "Todos —" : "Todos " + fraction }
 
     var fraction: String {
         let done = items.filter { $0.completedDay == today }.count
-        return "\(done)/\(done + planned.count)"
+        return "\(done)/\(done + dueToday.count)"
     }
 
     func item(_ id: UUID) -> DailyTodo? { items.first { $0.id == id } }
@@ -104,7 +118,7 @@ final class TodoStore: NSObject {
         notify()
     }
 
-    func save(id: UUID?, title: String, link: String, details: NSAttributedString) throws {
+    func save(id: UUID?, title: String, link: String, details: NSAttributedString, dueDay: String? = nil) throws {
         refreshDay()
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let address = link.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -119,8 +133,9 @@ final class TodoStore: NSObject {
             updated[index].title = name
             updated[index].link = address
             updated[index].details = data
+            if let dueDay { updated[index].plannedDay = dueDay }
         } else {
-            updated.append(DailyTodo(id: UUID(), created: now(), plannedDay: today,
+            updated.append(DailyTodo(id: UUID(), created: now(), plannedDay: dueDay ?? today,
                                      title: name, link: address, details: data))
         }
         try persist(updated)

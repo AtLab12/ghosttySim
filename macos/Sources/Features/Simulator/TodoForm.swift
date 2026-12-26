@@ -4,6 +4,10 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
     private let heading = NSTextField(labelWithString: "")
     let title = NSTextField()
     let link = NSTextField()
+    private let dueLabel = NSTextField(labelWithString: "Due date")
+    let dueDate = NSDatePicker()
+    private var defaultDay: String?
+    var dueDay: String { TodoStore.day(dueDate.dateValue, in: dueDate.timeZone ?? .current) }
     private let body = NSTextView.scrollableTextView()
     private let hint = NSTextField(labelWithString: "Description")
     private let history = UndoManager()
@@ -25,6 +29,7 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
     var editing: Bool {
         guard let target = window?.firstResponder else { return false }
         return target === editor || target === title.currentEditor() || target === link.currentEditor()
+            || target === dueDate || target === dueDate.currentEditor()
     }
 
     override init(frame: NSRect) {
@@ -45,6 +50,16 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
         }
         title.placeholderString = "Title"
         link.placeholderString = "Link (optional)"
+        dueLabel.font = .systemFont(ofSize: 15, weight: .medium)
+        dueLabel.textColor = .secondaryLabelColor
+        dueDate.setAccessibilityLabel("Due date")
+        dueDate.datePickerStyle = .textFieldAndStepper
+        dueDate.datePickerElements = .yearMonthDay
+        dueDate.presentsCalendarOverlay = true
+        dueDate.font = .systemFont(ofSize: 15)
+        dueDate.target = self
+        dueDate.action = #selector(changeDate)
+        dueDate.isContinuous = true
         editor.isRichText = true
         editor.importsGraphics = false
         editor.allowsUndo = true
@@ -68,11 +83,12 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
         trash.action = #selector(removeTask)
         cancel.action = #selector(closeForm)
         save.action = #selector(submit)
-        for view in [heading, title, link, formatting.toolbar, body, trash, cancel, save] { addSubview(view) }
+        for view in [heading, title, link, dueLabel, dueDate, formatting.toolbar, body, trash, cancel, save] { addSubview(view) }
         editor.addSubview(hint)
         hint.frame = NSRect(x: 9, y: 6, width: 120, height: 22)
         title.nextKeyView = link
-        link.nextKeyView = editor
+        link.nextKeyView = dueDate
+        dueDate.nextKeyView = editor
     }
 
     @available(*, unavailable)
@@ -86,14 +102,46 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
         trash.frame = NSRect(x: width - 34, y: top - 30, width: 25, height: 25)
         title.frame = NSRect(x: 10, y: top - 66, width: max(0, width - 20), height: 29)
         link.frame = NSRect(x: 10, y: top - 101, width: max(0, width - 20), height: 29)
+        dueLabel.frame = NSRect(x: 12, y: top - 132, width: 78, height: 22)
+        let pickerWidth = min(max(0, width - 98), max(148, dueDate.fittingSize.width))
+        dueDate.frame = NSRect(x: width - 10 - pickerWidth, y: top - 136, width: pickerWidth, height: 29)
         let toolbar = formatting.toolbar
-        toolbar.frame = NSRect(x: 10, y: top - 131, width: toolbar.fittingSize.width, height: 26)
-        body.frame = NSRect(x: 10, y: 48, width: max(0, width - 20), height: max(0, top - (isPreview ? 86 : 183)))
+        toolbar.frame = NSRect(x: 10, y: top - 166, width: toolbar.fittingSize.width, height: 26)
+        body.frame = NSRect(x: 10, y: 48, width: max(0, width - 20), height: max(0, top - (isPreview ? 86 : 218)))
         save.frame = NSRect(x: width - 112, y: 8, width: 104, height: 32)
         cancel.frame = NSRect(x: width - 198, y: 8, width: 84, height: 32)
     }
 
-    func show(_ item: DailyTodo?, preview: Bool) throws {
+    private func setDueDay(_ day: String) {
+        dueDate.timeZone = .current
+        dueDate.dateValue = TodoStore.date(for: day) ?? Date()
+    }
+
+    func refreshDueDay(from store: TodoStore) {
+        // A task can be rescheduled from its menu while the editor is open.
+        if let original {
+            guard let item = store.item(original.id) else {
+                close()
+                return
+            }
+            if original.plannedDay != item.plannedDay && dueDay == original.plannedDay {
+                setDueDay(item.plannedDay)
+                self.original?.plannedDay = item.plannedDay
+            }
+            return
+        }
+        let today = store.today
+        guard let defaultDay, defaultDay != today, dueDay == defaultDay else { return }
+        setDueDay(today)
+        self.defaultDay = today
+    }
+
+    @objc private func changeDate() {
+        defaultDay = nil
+        hasChanges = true
+    }
+
+    func show(_ item: DailyTodo?, preview: Bool, dueDay: String) throws {
         let text = try item?.details.map {
             try NSAttributedString(data: $0, options: [.documentType: NSAttributedString.DocumentType.rtf],
                                    documentAttributes: nil)
@@ -107,6 +155,10 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
         heading.toolTip = heading.stringValue
         title.stringValue = item?.title ?? ""
         link.stringValue = item?.link ?? ""
+        defaultDay = item == nil ? dueDay : nil
+        setDueDay(dueDay)
+        dueLabel.isHidden = preview
+        dueDate.isHidden = preview
         title.isHidden = preview
         link.isHidden = preview
         formatting.toolbar.isHidden = preview
@@ -136,6 +188,7 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
         if editing { window?.makeFirstResponder(nil) }
         isHidden = true
         original = nil
+        defaultDay = nil
         hasChanges = false
     }
 
@@ -159,16 +212,18 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
 
     @objc private func submit() {
         if isPreview {
-            do { try show(original, preview: false) } catch { self.error(error.localizedDescription) }
+            guard let original else { return }
+            do { try show(original, preview: false, dueDay: original.plannedDay) } catch { self.error(error.localizedDescription) }
         } else {
             saveTask?()
         }
     }
 
     func handle(_ event: NSEvent) -> Bool {
-        guard editing, let input = window?.firstResponder as? NSTextView else { return false }
+        guard editing else { return false }
+        let input = window?.firstResponder as? NSTextView
         let modifiers = event.modifierFlags.intersection([.command, .shift, .control, .option])
-        if event.keyCode == 53 && modifiers.isEmpty && !input.hasMarkedText() {
+        if event.keyCode == 53 && modifiers.isEmpty && input?.hasMarkedText() != true {
             closeForm()
             return true
         }
@@ -176,6 +231,7 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
             if !event.isARepeat { submit() }
             return true
         }
+        guard let input else { return false }
         if input === editor && !isPreview { return formatting.handle(event) }
         guard modifiers == .command || modifiers == [.command, .shift] else { return false }
         switch event.charactersIgnoringModifiers?.lowercased() {
