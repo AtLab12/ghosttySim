@@ -4,9 +4,9 @@
 </h1>
 
 <p align="center">
-  <a href="https://github.com/AtLab12/ghosttySim/releases/download/gsim-v0.1.0/GhosttySim-0.1.0-arm64.dmg"><img src="https://img.shields.io/badge/Download_GhosttySim_0.1.0-Apple_Silicon_%C2%B7_DMG-1454a3?style=for-the-badge&amp;logo=apple&amp;logoColor=white" alt="Download GhosttySim 0.1.0 for Apple Silicon (DMG)"></a>
+  <a href="https://github.com/AtLab12/ghosttySim/releases/latest/download/GhosttySim-arm64.dmg"><img src="https://img.shields.io/badge/Download_GhosttySim-Apple_Silicon_%C2%B7_DMG-1454a3?style=for-the-badge&amp;logo=apple&amp;logoColor=white" alt="Download the latest GhosttySim for Apple Silicon (DMG)"></a>
   <br>
-  <a href="https://github.com/AtLab12/ghosttySim/releases/tag/gsim-v0.1.0">Beta release notes and SHA-256 checksum</a>
+  <a href="https://github.com/AtLab12/ghosttySim/releases/latest">Latest release notes and SHA-256 checksum</a>
 </p>
 
 **Install on macOS** — Open the DMG, drag GhosttySim into Applications, then launch it from there. It can coexist with Ghostty. The simulator requires Xcode and an installed iOS runtime. This beta was tested with Xcode 27.3 on Apple Silicon and uses private simulator interfaces that can change between Xcode versions.
@@ -15,7 +15,9 @@
 
 GhosttySim is a macOS fork of Ghostty with an interactive iOS Simulator built into the terminal. The prototype lives on [`embedded-simulator-prototype`](https://github.com/AtLab12/ghosttySim/tree/embedded-simulator-prototype).
 
-- Press **⌘⇧S** to toggle a full-height panel on the right. Each Herdr workspace remembers its device and whether the panel is visible.
+- Press **⌘⇧S** to toggle a full-height panel on the right. Each Herdr workspace remembers its device and shares the sidebar layout with the other workspaces.
+- Open workspace Notes with **⌘⇧N** or daily Todos with **⌘⌥T**. Use split view to show any two panels together.
+- The Herdr footer shows Codex usage, task progress, CPU and RAM. Open **Detailed stats** for a breakdown by workspace.
 - Green dots mark running simulators. Use the power button to shut down the selected device without opening Device Hub.
 - Run **`gsim run`** to launch your project on the selected simulator. Set a global command or a project override outside your repository. The bundled **`gsim-setup`** agent skill can configure it from an example command.
 
