@@ -94,6 +94,14 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    private var controlsHeight: CGFloat { isPreview ? 86 : 218 }
+
+    func preferredHeight(available: CGFloat) -> CGFloat {
+        // Share the space left after the controls between the description and task list.
+        let descriptionHeight = min(480, max(120, ((available - controlsHeight) * 0.6).rounded()))
+        return min(controlsHeight + descriptionHeight, max(0, available - 40))
+    }
+
     override func layout() {
         super.layout()
         let width = bounds.width
@@ -107,7 +115,7 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
         dueDate.frame = NSRect(x: width - 10 - pickerWidth, y: top - 136, width: pickerWidth, height: 29)
         let toolbar = formatting.toolbar
         toolbar.frame = NSRect(x: 10, y: top - 166, width: toolbar.fittingSize.width, height: 26)
-        body.frame = NSRect(x: 10, y: 48, width: max(0, width - 20), height: max(0, top - (isPreview ? 86 : 218)))
+        body.frame = NSRect(x: 10, y: 48, width: max(0, width - 20), height: max(0, top - controlsHeight))
         save.frame = NSRect(x: width - 112, y: 8, width: 104, height: 32)
         cancel.frame = NSRect(x: width - 198, y: 8, width: 84, height: 32)
     }

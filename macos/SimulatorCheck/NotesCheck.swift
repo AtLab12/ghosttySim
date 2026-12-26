@@ -223,15 +223,41 @@ struct NotesCheck {
         precondition(tasks.items.count == 2 && !form.isHidden)
         form.title.stringValue = "Review pull request"
         form.link.stringValue = "https://github.com/AtLab12/ghosttySim"
-        form.editor.string = "Check workspace switching and the simulator layout."
+        let description = """
+        Check workspace switching and the simulator layout.
+
+        1. Open a workspace and choose a device.
+        2. Split Todos and Simulator side by side.
+        3. Switch to a second workspace and choose another device.
+
+        Return to the first workspace and check that its original device is still selected.
+        """
+        form.editor.insertText(description, replacementRange: form.editor.selectedRange())
         let submitEvent = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
                                             timestamp: 0, windowNumber: window.windowNumber, context: nil,
                                             characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
         precondition(todos.handle(submitEvent))
         precondition(tasks.progress == "Todos 0/1" && form.isHidden)
         click("Desc")
-        precondition(form.isPreview && form.editor.string.hasPrefix("Check workspace"))
+        let body = form.editor.enclosingScrollView!
+        let list = todos.subviews.compactMap { $0 as? NSScrollView }.first!
+        precondition(form.isPreview && form.editor.string == description)
+        precondition(body.frame.height >= 280 && list.frame.minY > form.frame.maxY)
+        try checkBackdrop("description")
         click("Edit")
+        let editHeight = body.frame.height
+        precondition(editHeight >= 210 && list.frame.minY > form.frame.maxY)
+        try checkBackdrop("description-edit")
+        window.setContentSize(NSSize(width: 1400, height: 480))
+        root.layoutSubtreeIfNeeded()
+        precondition(body.frame.height >= 100 && body.frame.height < editHeight)
+        precondition(list.frame.height >= 40 && list.frame.minY > form.frame.maxY)
+        try checkBackdrop("description-short")
+        window.setContentSize(NSSize(width: 1400, height: 1000))
+        root.layoutSubtreeIfNeeded()
+        precondition(body.frame.height > editHeight && form.editor.string == description)
+        window.setContentSize(NSSize(width: 1400, height: 720))
+        root.layoutSubtreeIfNeeded()
         form.title.stringValue = "Review sidebar changes"
         click("Save task")
         try tasks.save(id: nil, title: "Test keyboard shortcuts", link: "", details: empty)

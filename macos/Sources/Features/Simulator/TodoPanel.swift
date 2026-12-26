@@ -204,9 +204,14 @@ final class TodoPanel: NSView {
         heading.frame = NSRect(x: 18, y: top - 36, width: 61, height: 26)
         date.frame = NSRect(x: 82, y: top - 33, width: 90, height: 20)
         create.frame = NSRect(x: bounds.width - 122, y: top - 38, width: 108, height: 32)
-        let bottom = form.isHidden ? 8 : max(0, min(top - 88, form.isPreview ? 210 : 349))
-        form.frame = NSRect(x: 14, y: 8, width: width, height: max(0, bottom - 12))
-        scroll.frame = NSRect(x: 14, y: bottom, width: width, height: max(0, top - bottom - 48))
+        let listTop = top - 48
+        let formInset: CGFloat = 8
+        let gap: CGFloat = 4
+        let available = listTop - formInset - gap
+        let formHeight = form.isHidden ? 0 : form.preferredHeight(available: available)
+        form.frame = NSRect(x: 14, y: formInset, width: width, height: formHeight)
+        let bottom = form.isHidden ? formInset : form.frame.maxY + gap
+        scroll.frame = NSRect(x: 14, y: bottom, width: width, height: max(0, listTop - bottom))
         let listWidth = scroll.contentSize.width
         var y: CGFloat = 0
         for row in list.subviews {
