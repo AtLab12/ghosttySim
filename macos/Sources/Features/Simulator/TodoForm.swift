@@ -1,0 +1,191 @@
+import AppKit
+
+final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
+    private let heading = NSTextField(labelWithString: "")
+    let title = NSTextField()
+    let link = NSTextField()
+    private let body = NSTextView.scrollableTextView()
+    private let hint = NSTextField(labelWithString: "Description")
+    private let history = UndoManager()
+    private(set) lazy var editor: NSTextView = {
+        guard let text = body.documentView as? NSTextView else { fatalError("Missing document view") }
+        return text
+    }()
+    private lazy var formatting = SidebarFormatting(editor: editor, history: history)
+    private let cancel = NSButton()
+    private let save = NSButton()
+    private let trash = NSButton()
+    private var original: DailyTodo?
+    private(set) var hasChanges = false
+    private(set) var isPreview = false
+    var id: UUID? { original?.id }
+    var dismiss: (() -> Void)?
+    var saveTask: (() -> Void)?
+    var deleteTask: ((UUID) -> Void)?
+    var editing: Bool {
+        guard let target = window?.firstResponder else { return false }
+        return target === editor || target === title.currentEditor() || target === link.currentEditor()
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        isHidden = true
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.white.withAlphaComponent(0.045).cgColor
+        layer?.cornerRadius = 9
+        heading.font = .systemFont(ofSize: 13, weight: .semibold)
+        heading.lineBreakMode = .byTruncatingTail
+        hint.textColor = .placeholderTextColor
+        hint.font = .systemFont(ofSize: 13)
+        for field in [title, link] {
+            field.bezelStyle = .roundedBezel
+            field.usesSingleLineMode = true
+            field.delegate = self
+        }
+        title.placeholderString = "Title"
+        link.placeholderString = "Link (optional)"
+        editor.isRichText = true
+        editor.importsGraphics = false
+        editor.allowsUndo = true
+        editor.delegate = self
+        editor.textContainerInset = NSSize(width: 4, height: 6)
+        editor.backgroundColor = NSColor(white: 0.095, alpha: 1)
+        body.borderType = .noBorder
+        body.autohidesScrollers = true
+        body.scrollerStyle = .overlay
+        body.backgroundColor = editor.backgroundColor
+        body.wantsLayer = true
+        body.layer?.cornerRadius = 6
+        body.layer?.masksToBounds = true
+        for button in [cancel, save, trash] {
+            button.target = self
+            button.bezelStyle = .rounded
+            button.controlSize = .small
+        }
+        trash.image = NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete task")
+        trash.isBordered = false
+        trash.action = #selector(removeTask)
+        cancel.action = #selector(closeForm)
+        save.action = #selector(submit)
+        for view in [heading, title, link, formatting.toolbar, body, trash, cancel, save] { addSubview(view) }
+        editor.addSubview(hint)
+        hint.frame = NSRect(x: 9, y: 6, width: 120, height: 18)
+        title.nextKeyView = link
+        link.nextKeyView = editor
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        let width = bounds.width
+        let top = bounds.height
+        heading.frame = NSRect(x: 12, y: top - 26, width: max(0, width - 46), height: 18)
+        trash.frame = NSRect(x: width - 34, y: top - 30, width: 25, height: 25)
+        title.frame = NSRect(x: 10, y: top - 59, width: max(0, width - 20), height: 25)
+        link.frame = NSRect(x: 10, y: top - 90, width: max(0, width - 20), height: 25)
+        let toolbar = formatting.toolbar
+        toolbar.frame = NSRect(x: 10, y: top - 120, width: toolbar.fittingSize.width, height: 26)
+        body.frame = NSRect(x: 10, y: 44, width: max(0, width - 20), height: max(0, top - (isPreview ? 78 : 168)))
+        save.frame = NSRect(x: width - 102, y: 8, width: 94, height: 26)
+        cancel.frame = NSRect(x: width - 176, y: 8, width: 72, height: 26)
+    }
+
+    func show(_ item: DailyTodo?, preview: Bool) throws {
+        let text = try item?.details.map {
+            try NSAttributedString(data: $0, options: [.documentType: NSAttributedString.DocumentType.rtf],
+                                   documentAttributes: nil)
+        } ?? NSAttributedString(string: "")
+        if editing { window?.makeFirstResponder(nil) }
+        original = item
+        isPreview = preview
+        isHidden = false
+        heading.stringValue = preview ? item?.title ?? "" : item == nil ? "New task" : "Edit task"
+        heading.textColor = .labelColor
+        heading.toolTip = heading.stringValue
+        title.stringValue = item?.title ?? ""
+        link.stringValue = item?.link ?? ""
+        title.isHidden = preview
+        link.isHidden = preview
+        formatting.toolbar.isHidden = preview
+        trash.isHidden = item == nil
+        save.title = preview ? "Edit" : "Save task"
+        save.toolTip = preview ? "Edit task" : "Save task (⌘Return)"
+        cancel.title = preview ? "Close" : "Cancel"
+        editor.isEditable = !preview
+        editor.isSelectable = true
+        editor.breakUndoCoalescing()
+        history.removeAllActions()
+        editor.textStorage?.setAttributedString(text)
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+        editor.scrollToBeginningOfDocument(nil)
+        if text.length == 0 {
+            editor.typingAttributes = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.textColor]
+        }
+        formatting.updateSize()
+        hint.isHidden = text.length != 0
+        hasChanges = false
+        superview?.needsLayout = true
+        needsLayout = true
+        if preview { window?.makeFirstResponder(editor) } else { window?.makeFirstResponder(title) }
+    }
+
+    func close() {
+        if editing { window?.makeFirstResponder(nil) }
+        isHidden = true
+        original = nil
+        hasChanges = false
+    }
+
+    func error(_ message: String) {
+        heading.stringValue = message
+        heading.toolTip = message
+        heading.textColor = .systemOrange
+    }
+
+    func undoManager(for view: NSTextView) -> UndoManager? { history }
+    func controlTextDidChange(_ obj: Notification) { hasChanges = true }
+    func textViewDidChangeSelection(_ notification: Notification) { formatting.updateSize() }
+
+    func textDidChange(_ notification: Notification) {
+        hasChanges = true
+        hint.isHidden = !editor.string.isEmpty
+    }
+
+    @objc private func removeTask() { if let id { deleteTask?(id) } }
+    @objc private func closeForm() { dismiss?() }
+
+    @objc private func submit() {
+        if isPreview {
+            do { try show(original, preview: false) } catch { self.error(error.localizedDescription) }
+        } else {
+            saveTask?()
+        }
+    }
+
+    func handle(_ event: NSEvent) -> Bool {
+        guard editing, let input = window?.firstResponder as? NSTextView else { return false }
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .control, .option])
+        if event.keyCode == 53 && modifiers.isEmpty && !input.hasMarkedText() {
+            closeForm()
+            return true
+        }
+        if event.keyCode == 36 && modifiers == .command {
+            if !event.isARepeat { submit() }
+            return true
+        }
+        if input === editor && !isPreview { return formatting.handle(event) }
+        guard modifiers == .command || modifiers == [.command, .shift] else { return false }
+        switch event.charactersIgnoringModifiers?.lowercased() {
+        case "c": input.copy(nil)
+        case "a": input.selectAll(nil)
+        case "v" where input.isEditable: input.pasteAsPlainText(nil)
+        case "x" where input.isEditable: input.cut(nil)
+        case "z" where input.isEditable:
+            if modifiers.contains(.shift) { input.undoManager?.redo() } else { input.undoManager?.undo() }
+        default: return false
+        }
+        return true
+    }
+}

@@ -1,0 +1,326 @@
+import AppKit
+
+private final class TodoList: NSView {
+    override var isFlipped: Bool { true }
+}
+
+private final class TodoRow: NSView {
+    enum Action { case toggle, edit, preview, open, copyLink, move, delete }
+    private let check = NSButton()
+    private let title = NSButton()
+    private let desc = NSButton()
+    private let link = NSButton()
+    private let more = NSButton()
+    private let action: (Action) -> Void
+
+    init(item: DailyTodo, delayed: Bool, selected: Bool, action: @escaping (Action) -> Void) {
+        self.action = action
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 7
+        if selected { layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.18).cgColor }
+        let done = item.completedDay != nil
+        for button in [check, title, desc, link, more] {
+            button.target = self
+            button.isBordered = false
+            button.title = ""
+            button.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
+            addSubview(button)
+        }
+        check.toolTip = done ? "Reopen task" : "Mark done"
+        check.image = NSImage(systemSymbolName: done ? "checkmark.circle.fill" : "circle",
+                              accessibilityDescription: check.toolTip)
+        check.contentTintColor = done ? .systemGreen : delayed ? .systemOrange : .secondaryLabelColor
+        check.action = #selector(mark)
+        title.alignment = .left
+        title.cell?.lineBreakMode = .byTruncatingTail
+        title.attributedTitle = NSAttributedString(string: item.title, attributes: [
+            .font: NSFont.systemFont(ofSize: 13, weight: .medium),
+            .foregroundColor: done ? NSColor.secondaryLabelColor : NSColor.labelColor,
+            .strikethroughStyle: done ? 1 : 0
+        ])
+        title.toolTip = delayed ? "\(item.title) · Planned \(TodoStore.displayDate(item.plannedDay))" : item.title
+        title.action = #selector(edit)
+        desc.title = "Desc"
+        desc.action = #selector(preview)
+        desc.toolTip = item.details == nil ? "Add description" : "Preview description"
+        desc.contentTintColor = item.details == nil ? .tertiaryLabelColor : .secondaryLabelColor
+        link.title = "Link"
+        link.isEnabled = !item.link.isEmpty
+        link.toolTip = link.isEnabled ? item.link : "Edit the task to add a link"
+        link.contentTintColor = link.isEnabled ? .systemBlue : .tertiaryLabelColor
+        link.action = #selector(openLink)
+        more.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "Task actions")
+        more.action = #selector(actions)
+        let menu = NSMenu()
+        func add(_ name: String, _ selector: Selector) {
+            menu.addItem(withTitle: name, action: selector, keyEquivalent: "").target = self
+        }
+        add("Edit task…", #selector(edit))
+        add(done ? "Reopen" : "Mark done", #selector(mark))
+        if delayed || done { add("Move to Today", #selector(moveToday)) }
+        if link.isEnabled { add("Copy link", #selector(copyLink)) }
+        menu.addItem(.separator())
+        add("Delete task…", #selector(removeTask))
+        self.menu = menu
+        for button in [title, check, desc, link] { button.menu = menu }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        let end = bounds.width
+        check.frame = NSRect(x: 2, y: 3, width: 26, height: 26)
+        title.frame = NSRect(x: 32, y: 3, width: max(0, end - 142), height: 26)
+        desc.frame = NSRect(x: end - 107, y: 4, width: 40, height: 24)
+        link.frame = NSRect(x: end - 65, y: 4, width: 38, height: 24)
+        more.frame = NSRect(x: end - 26, y: 4, width: 24, height: 24)
+    }
+
+    @objc private func actions() { menu?.popUp(positioning: nil, at: NSPoint(x: 0, y: 0), in: more) }
+    @objc private func mark() { action(.toggle) }
+    @objc private func edit() { action(.edit) }
+    @objc private func preview() { action(.preview) }
+    @objc private func openLink() { action(.open) }
+    @objc private func copyLink() { action(.copyLink) }
+    @objc private func moveToday() { action(.move) }
+    @objc private func removeTask() { action(.delete) }
+}
+
+final class TodoPanel: NSView {
+    private let store: TodoStore
+    private let heading = NSTextField(labelWithString: "Todos")
+    private let date = NSTextField(labelWithString: "")
+    private let create = NSButton()
+    private let scroll = NSScrollView()
+    private let list = TodoList()
+    private let divider = NoteDivider()
+    private let form = TodoForm()
+    private var historyVisible = false
+    private var layoutKey: String?
+    private lazy var collapsed = widthAnchor.constraint(equalToConstant: 0)
+    private lazy var preferred = widthAnchor.constraint(equalToConstant: 380)
+    private lazy var minimum = widthAnchor.constraint(greaterThanOrEqualToConstant: 300)
+    private var requestedWidth: CGFloat = 380
+    private(set) var requested = false
+    var progressChanged: ((String) -> Void)? {
+        didSet { progressChanged?(store.progress) }
+    }
+    var returnFocus: (() -> Void)?
+
+    init(store: TodoStore) {
+        self.store = store
+        super.init(frame: .zero)
+        appearance = NSAppearance(named: .darkAqua)
+        isHidden = true
+        collapsed.isActive = true
+        widthAnchor.constraint(greaterThanOrEqualToConstant: 0).isActive = true
+        preferred.priority = .init(NSLayoutConstraint.Priority.windowSizeStayPut.rawValue - 3)
+        minimum.priority = .init(951)
+        heading.font = .systemFont(ofSize: 16, weight: .semibold)
+        date.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        date.textColor = .secondaryLabelColor
+        create.title = "New task"
+        create.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
+        create.imagePosition = .imageLeading
+        create.bezelStyle = .rounded
+        create.controlSize = .small
+        create.target = self
+        create.action = #selector(newTask)
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.documentView = list
+        for view in [heading, date, create, scroll, form, divider] { addSubview(view) }
+        divider.toolTip = "Drag to resize Todos. Double-click to reset."
+        divider.resize = { [weak self] value in
+            guard let self else { return }
+            self.requestedWidth = min(700, max(300, value))
+            self.preferred.constant = self.requestedWidth
+            self.remember()
+        }
+        form.saveTask = { [weak self] in self?.save() }
+        form.dismiss = { [weak self] in self?.dismiss() }
+        form.deleteTask = { [weak self] id in self?.delete(id) }
+        NotificationCenter.default.addObserver(self, selector: #selector(reload), name: TodoStore.changed, object: store)
+        reload()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func bind(_ key: String?) {
+        store.refreshDay()
+        guard let key, layoutKey != key + ".todos" else { return }
+        layoutKey = key + ".todos"
+        let settings = UserDefaults.standard.dictionary(forKey: key + ".todos")
+        requested = settings?["visible"] as? Bool ?? false
+        requestedWidth = (settings?["width"] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 380
+    }
+
+    private func remember() {
+        guard let layoutKey else { return }
+        UserDefaults.standard.set(["visible": requested, "width": requestedWidth], forKey: layoutKey)
+    }
+
+    func setVisible(_ visible: Bool, rememberChoice: Bool = true) {
+        if rememberChoice && visible != requested {
+            requested = visible
+            remember()
+        }
+        if !visible && !isHidden && form.editing {
+            window?.makeFirstResponder(nil)
+            returnFocus?()
+        }
+        isHidden = !visible
+        collapsed.isActive = !visible
+        minimum.isActive = visible
+        preferred.constant = requestedWidth
+        preferred.isActive = visible
+    }
+
+    override func layout() {
+        super.layout()
+        let top = bounds.height
+        let width = max(0, bounds.width - 28)
+        heading.frame = NSRect(x: 18, y: top - 34, width: 55, height: 24)
+        date.frame = NSRect(x: 76, y: top - 31, width: 88, height: 18)
+        create.frame = NSRect(x: bounds.width - 112, y: top - 36, width: 98, height: 28)
+        let bottom = form.isHidden ? 8 : max(0, min(top - 88, form.isPreview ? 200 : 298))
+        form.frame = NSRect(x: 14, y: 8, width: width, height: max(0, bottom - 12))
+        scroll.frame = NSRect(x: 14, y: bottom, width: width, height: max(0, top - bottom - 48))
+        let listWidth = scroll.contentSize.width
+        var y: CGFloat = 0
+        for row in list.subviews {
+            let height: CGFloat = row is TodoRow ? 33 : 29
+            row.frame = NSRect(x: 0, y: y, width: listWidth, height: height)
+            y += height + 1
+        }
+        list.frame.size = NSSize(width: listWidth, height: y)
+        divider.frame = NSRect(x: 0, y: 0, width: 7, height: top)
+    }
+
+    private func caption(_ text: String, color: NSColor = .secondaryLabelColor) {
+        let field = NSTextField(labelWithString: "  " + text)
+        field.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
+        field.textColor = color
+        field.lineBreakMode = .byTruncatingTail
+        list.addSubview(field)
+    }
+
+    @objc private func reload() {
+        progressChanged?(store.progress)
+        date.stringValue = TodoStore.displayDate(store.today)
+        list.subviews.forEach { $0.removeFromSuperview() }
+        needsLayout = true
+        create.isEnabled = !store.loadFailed
+        if store.loadFailed {
+            caption("Cannot read saved tasks", color: .systemOrange)
+            return
+        }
+        if let id = form.id, store.item(id) == nil { form.close() }
+        func add(_ item: DailyTodo, delayed: Bool = false) {
+            let row = TodoRow(item: item, delayed: delayed, selected: item.id == form.id) { [weak self] action in
+                self?.perform(action, id: item.id)
+            }
+            list.addSubview(row)
+        }
+        caption("TODAY  " + store.fraction)
+        for item in store.planned { add(item) }
+        if store.planned.isEmpty {
+            caption(store.fraction == "0/0" ? "Plan your day with New task." : "All done for today.")
+        }
+        let delayed = store.delayed
+        if !delayed.isEmpty {
+            caption("DELAYED  \(delayed.count)", color: .systemOrange)
+            for item in delayed { add(item, delayed: true) }
+        }
+        let done = store.completed
+        guard !done.isEmpty else { return }
+        let disclosure = NSButton(title: " Completed  \(done.count)", target: self, action: #selector(history))
+        disclosure.isBordered = false
+        disclosure.alignment = .left
+        disclosure.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
+        disclosure.image = NSImage(systemSymbolName: historyVisible ? "chevron.down" : "chevron.right",
+                                   accessibilityDescription: nil)
+        disclosure.imagePosition = .imageLeading
+        list.addSubview(disclosure)
+        if historyVisible {
+            let groups = Dictionary(grouping: done, by: { $0.completedDay ?? "" })
+            for day in groups.keys.sorted(by: >) {
+                caption(TodoStore.displayDate(day))
+                for item in groups[day] ?? [] { add(item) }
+            }
+        }
+    }
+
+    @objc private func history() {
+        historyVisible.toggle()
+        reload()
+    }
+
+    @objc private func newTask() { present(nil, preview: false) }
+
+    private func present(_ item: DailyTodo?, preview: Bool) {
+        if form.hasChanges {
+            let alert = NSAlert()
+            alert.messageText = "Discard unsaved task changes?"
+            alert.addButton(withTitle: "Keep editing")
+            alert.addButton(withTitle: "Discard")
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
+        do {
+            try form.show(item, preview: preview)
+            reload()
+        } catch { NSAlert(error: error).runModal() }
+    }
+
+    private func dismiss() {
+        form.close()
+        reload()
+        returnFocus?()
+    }
+
+    private func save() {
+        do {
+            try store.save(id: form.id, title: form.title.stringValue, link: form.link.stringValue,
+                           details: form.editor.attributedString())
+            dismiss()
+        } catch { form.error(error.localizedDescription) }
+    }
+
+    private func delete(_ id: UUID) {
+        guard let item = store.item(id) else { return }
+        let alert = NSAlert()
+        alert.messageText = "Delete “\(item.title)”?"
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Delete")
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        do { try store.apply(.delete, to: id) } catch { NSAlert(error: error).runModal() }
+    }
+
+    private func perform(_ action: TodoRow.Action, id: UUID) {
+        guard let item = store.item(id) else { return }
+        do {
+            switch action {
+            case .toggle: try store.apply(.toggle, to: id)
+            case .move: try store.apply(.moveToToday, to: id)
+            case .delete: delete(id)
+            case .edit: present(item, preview: false)
+            case .preview: present(item, preview: item.details != nil)
+            case .copyLink:
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(item.link, forType: .string)
+            case .open:
+                if let url = DailyTodo.webURL(item.link) { NSWorkspace.shared.open(url) }
+            }
+        } catch { NSAlert(error: error).runModal() }
+    }
+
+    func handle(_ event: NSEvent) -> Bool {
+        guard !isHidden && !form.isHidden else { return false }
+        return form.handle(event)
+    }
+}

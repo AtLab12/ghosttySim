@@ -1,6 +1,6 @@
 import AppKit
 
-private final class NoteDivider: NSView {
+final class NoteDivider: NSView {
     var resize: ((CGFloat) -> Void)?
     private var start: CGFloat = 0
 
@@ -22,8 +22,8 @@ final class NotesPanel: NSView, NSTextViewDelegate {
     private let store: WorkspaceNotes
     private let scroll = NSTextView.scrollableTextView()
     private let title = NSTextField(labelWithString: "")
-    private let size = NSPopUpButton()
-    private let toolbar = NSStackView()
+    private lazy var formatting = SidebarFormatting(editor: editor, history: history, legacyImport: true)
+    private var toolbar: NSStackView { formatting.toolbar }
     private let divider = NoteDivider()
     private let history = UndoManager()
     private var scope: String?
@@ -75,7 +75,7 @@ final class NotesPanel: NSView, NSTextViewDelegate {
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
         addSubview(scroll)
-        configureToolbar()
+        addSubview(toolbar)
         divider.toolTip = "Drag to resize Notes. Double-click to reset."
         divider.resize = { [weak self] value in
             guard let self else { return }
@@ -129,13 +129,13 @@ final class NotesPanel: NSView, NSTextViewDelegate {
         guard let record else { return }
         do {
             let saved = try store.load(record.id)
-            let style: Attributes = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.textColor]
+            let style: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.textColor]
             let text = saved ?? NSAttributedString(string: "Focus. Think. Stay calm. You got it.\n\n", attributes: style)
             editor.textStorage?.setAttributedString(text)
             editor.setSelectedRange(NSRange(location: saved == nil ? text.length : 0, length: 0))
             if text.length == 0 || saved == nil { editor.typingAttributes = style }
             editor.isEditable = true
-            updateSize()
+            formatting.updateSize()
             restoreOffset = record.scroll
             needsLayout = true
         } catch {
@@ -190,9 +190,36 @@ final class NotesPanel: NSView, NSTextViewDelegate {
     }
 
     func focus() { window?.makeFirstResponder(editor) }
+    func textViewDidChangeSelection(_ notification: Notification) { formatting.updateSize() }
+
+    func handle(_ event: NSEvent) -> Bool {
+        guard editing else { return false }
+        if event.keyCode == 53 && event.modifierFlags.isDisjoint(with: [.command, .shift, .control, .option]) {
+            returnFocus?()
+            return true
+        }
+        return formatting.handle(event)
+    }
 }
 
-extension NotesPanel {
+@MainActor
+final class SidebarFormatting: NSObject {
+    let toolbar = NSStackView()
+    private let size = NSPopUpButton()
+    private let editor: NSTextView
+    private let history: UndoManager
+    private let legacyImport: Bool
+
+    init(editor: NSTextView, history: UndoManager, legacyImport: Bool = false) {
+        self.editor = editor
+        self.history = history
+        self.legacyImport = legacyImport
+        super.init()
+        configureToolbar()
+    }
+
+    private func focus() { editor.window?.makeFirstResponder(editor) }
+
     private func configureToolbar() {
         toolbar.spacing = 4
         size.controlSize = .small
@@ -214,10 +241,9 @@ extension NotesPanel {
         button("italic", "Italic (⌘I)", #selector(italic))
         button("underline", "Underline (⌘U)", #selector(toggleUnderline))
         button("strikethrough", "Strikethrough", #selector(strike))
-        if let legacy = UserDefaults.standard.string(forKey: "GhosttySim.localNotes"), !legacy.isEmpty {
+        if legacyImport, let legacy = UserDefaults.standard.string(forKey: "GhosttySim.localNotes"), !legacy.isEmpty {
             button("square.and.arrow.down", "Insert previous shared scratchpad", #selector(importLegacy))
         }
-        addSubview(toolbar)
     }
 
     @objc private func importLegacy() {
@@ -262,9 +288,7 @@ extension NotesPanel {
         attributes[.font] as? NSFont ?? .systemFont(ofSize: 14)
     }
 
-    func textViewDidChangeSelection(_ notification: Notification) { updateSize() }
-
-    private func updateSize() {
+    func updateSize() {
         let value = String(Int(font(current).pointSize))
         if size.item(withTitle: value) == nil { size.addItem(withTitle: value) }
         size.selectItem(withTitle: value)
@@ -297,12 +321,8 @@ extension NotesPanel {
     @objc private func strike() { line(.strikethroughStyle) }
 
     func handle(_ event: NSEvent) -> Bool {
-        guard editing else { return false }
+        guard editor.window?.firstResponder === editor else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .shift, .control, .option])
-        if event.keyCode == 53 && modifiers.isEmpty {
-            returnFocus?()
-            return true
-        }
         guard modifiers == .command || modifiers == [.command, .shift] else { return false }
         switch event.charactersIgnoringModifiers?.lowercased() {
         // Consume editing commands before Ghostty dispatches terminal key bindings.
