@@ -14,6 +14,19 @@ final class CodexUsageBar: NSView {
     private var totalCenter: NSLayoutConstraint?
     private var totalLimit: NSLayoutConstraint?
     private let notes = NSButton()
+    private let todos = NSButton()
+    private lazy var todoInset = todos.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 12)
+    var toggleTodos: (() -> Void)?
+
+    @objc private func showTodos() { toggleTodos?() }
+
+    func setTodoProgress(_ text: String) {
+        todos.title = text
+        todos.isHidden = false
+        todoInset.isActive = true
+        todos.toolTip = "Daily tasks (⌘⌥T)"
+    }
+
     var toggleNotes: (() -> Void)?
     var herdrChanged: ((Bool) -> Void)?
 
@@ -29,7 +42,7 @@ final class CodexUsageBar: NSView {
     private var active = false
 
     func install(in container: NSView, terminal: NSView, panel: NSView, notesPanel: NSView? = nil,
-                 header: NSView? = nil, resources: NSView? = nil) {
+                 header: NSView? = nil, todoPanel: NSView? = nil, resources: NSView? = nil) {
         container.addSubview(self)
         if let resources {
             hasResources = true
@@ -50,13 +63,22 @@ final class CodexUsageBar: NSView {
         if let notesPanel, let header {
             container.addSubview(notesPanel)
             container.addSubview(header)
+            if let todoPanel {
+                container.addSubview(todoPanel)
+                todoPanel.translatesAutoresizingMaskIntoConstraints = false
+                NSLayoutConstraint.activate([
+                    todoPanel.trailingAnchor.constraint(equalTo: panel.leadingAnchor),
+                    todoPanel.topAnchor.constraint(equalTo: header.bottomAnchor),
+                    todoPanel.bottomAnchor.constraint(equalTo: topAnchor),
+                ])
+            }
             notesPanel.translatesAutoresizingMaskIntoConstraints = false
             header.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
                 header.topAnchor.constraint(equalTo: container.topAnchor),
                 header.leadingAnchor.constraint(equalTo: notesPanel.leadingAnchor),
                 header.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-                notesPanel.trailingAnchor.constraint(equalTo: panel.leadingAnchor),
+                notesPanel.trailingAnchor.constraint(equalTo: todoPanel?.leadingAnchor ?? panel.leadingAnchor),
                 notesPanel.topAnchor.constraint(equalTo: header.bottomAnchor),
                 notesPanel.bottomAnchor.constraint(equalTo: topAnchor),
                 terminal.widthAnchor.constraint(greaterThanOrEqualToConstant: 0),
@@ -144,6 +166,15 @@ final class CodexUsageBar: NSView {
         notes.toolTip = "Toggle workspace notes (⌘⇧N)"
         notes.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(notes)
+        todos.isHidden = true
+        todos.font = notes.font
+        todos.isBordered = false
+        todos.target = self
+        todos.action = #selector(showTodos)
+        todos.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(todos)
+        todos.centerYAnchor.constraint(equalTo: notes.centerYAnchor).isActive = true
+        todos.trailingAnchor.constraint(equalTo: notes.leadingAnchor, constant: -12).isActive = true
         progress.style = .bar
         progress.controlSize = .small
         progress.isIndeterminate = false
@@ -167,7 +198,7 @@ final class CodexUsageBar: NSView {
         NSLayoutConstraint.activate(centerOffsets)
         totalCenter = totals.centerYAnchor.constraint(equalTo: content.centerYAnchor)
         totalCenter?.isActive = true
-        totalLimit = totals.trailingAnchor.constraint(lessThanOrEqualTo: notes.leadingAnchor, constant: -12)
+        totalLimit = totals.trailingAnchor.constraint(lessThanOrEqualTo: todos.leadingAnchor, constant: -12)
         NSLayoutConstraint.activate([
             totals.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor, constant: 10),
             totals.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -10),
@@ -216,7 +247,7 @@ final class CodexUsageBar: NSView {
 
     override func layout() {
         super.layout()
-        let narrow = hasResources && bounds.width < 800
+        let narrow = hasResources && bounds.width < 890
         guard narrow != stacked else { return }
         stacked = narrow
         totalLimit?.isActive = hasResources && !narrow

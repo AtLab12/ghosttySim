@@ -653,7 +653,11 @@ class AppDelegate: NSObject,
     private func localEventKeyDown(_ event: NSEvent) -> NSEvent? {
         if let controller = NSApp.keyWindow?.windowController as? TerminalController,
            let sidebar = controller.terminalViewContainer?.sidebar {
-            if sidebar.notes.handle(event) { return nil }
+            if sidebar.notes.handle(event) || sidebar.todos.handle(event) { return nil }
+            if event.modifierFlags.intersection([.command, .option, .shift, .control]) == [.command, .option],
+               event.characters(byApplyingModifiers: [])?.lowercased() == "t" {
+                if event.isARepeat || sidebar.toggleTodos() { return nil }
+            }
             if event.modifierFlags.intersection([.command, .option, .shift, .control]) == [.command, .shift],
                event.charactersIgnoringModifiers?.lowercased() == "n" {
                 if event.isARepeat || sidebar.toggleNotes() { return nil }

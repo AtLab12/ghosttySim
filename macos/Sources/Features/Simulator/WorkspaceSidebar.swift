@@ -1,26 +1,36 @@
 import AppKit
 
-/// The simulator keeps ownership of its device, width and visibility (including
-/// requests from gsim run). Notes visibility plus simulator visibility encode
-/// the four states: closed, Notes, Simulator and split.
 final class WorkspaceSidebar: NSView {
     private let backdrop = SidebarBackdrop()
     let notes: NotesPanel
+    let todos: TodoPanel
     private let simulator: GSPanel
-    private let tabs = NSSegmentedControl(labels: ["Notes", "Simulator"], trackingMode: .selectOne,
+    private let tabs = NSSegmentedControl(labels: ["Notes", "Todos", "Simulator"], trackingMode: .selectOne,
                                           target: nil, action: nil)
     private let split = NSButton()
     private let close = NSButton()
     private lazy var barHeight = heightAnchor.constraint(equalToConstant: 0)
     private var herdr = false
     private var switching = false
-    private var isSplit: Bool { !notes.isHidden && !simulator.isHidden }
+    enum Tab: Int, CaseIterable {
+        case notes, todos, simulator
+    }
+
+    private var visible: Set<Tab> {
+        var result: Set<Tab> = []
+        if !notes.isHidden { result.insert(.notes) }
+        if !todos.isHidden { result.insert(.todos) }
+        if !simulator.isHidden { result.insert(.simulator) }
+        return result
+    }
+    private var isSplit: Bool { visible.count == 2 }
     var leftInset: CGFloat = 0 {
         didSet { if leftInset != oldValue { resized() } }
     }
     private var canSplit: Bool { (superview?.bounds.width ?? 0) - leftInset >= 900 }
 
-    init(simulator: GSPanel, store: WorkspaceNotes) {
+    init(simulator: GSPanel, store: WorkspaceNotes, tasks: TodoStore? = nil) {
+        todos = TodoPanel(store: tasks ?? .shared)
         notes = NotesPanel(store: store)
         self.simulator = simulator
         super.init(frame: .zero)
@@ -30,7 +40,8 @@ final class WorkspaceSidebar: NSView {
         tabs.action = #selector(selectTab)
         tabs.segmentStyle = .rounded
         tabs.setToolTip("Notes (⌘⇧N)", forSegment: 0)
-        tabs.setToolTip("Simulator (⌘⇧S)", forSegment: 1)
+        tabs.setToolTip("Todos (⌘⌥T)", forSegment: 1)
+        tabs.setToolTip("Simulator (⌘⇧S)", forSegment: 2)
         addSubview(tabs)
         split.target = self
         split.action = #selector(toggleSplit)
@@ -72,7 +83,8 @@ final class WorkspaceSidebar: NSView {
     override func layout() {
         super.layout()
         let width = bounds.width
-        tabs.frame = NSRect(x: 16, y: 6, width: max(0, min(250, width - 96)), height: 26)
+        tabs.controlSize = width < 330 ? .small : .regular
+        tabs.frame = NSRect(x: 12, y: 6, width: max(0, min(300, width - 86)), height: 26)
         split.frame = NSRect(x: width - 73, y: 6, width: 28, height: 26)
         close.frame = NSRect(x: width - 41, y: 6, width: 28, height: 26)
     }
@@ -89,39 +101,44 @@ final class WorkspaceSidebar: NSView {
         let checkout = workspace.checkout ?? ""
         notes.bind(key: key, sidebarKey: workspace.sidebarKey, checkout: checkout,
                    label: workspace.workspaceLabel ?? "Notes")
-        if openedForRun && !notes.isHidden {
-            // gsim run requested a simulator while the Notes tab was selected.
+        todos.bind(key == nil ? nil : workspace.sidebarKey)
+        if openedForRun && notes.available {
             notes.setVisible(false)
+            todos.setVisible(false)
         }
         resized()
     }
 
     @objc private func resized() {
-        let show = notes.requested && (simulator.isHidden || canSplit)
-        notes.setVisible(show, rememberChoice: false)
+        let showTodos = notes.available && todos.requested && (simulator.isHidden || canSplit)
+        let showNotes = notes.available && notes.requested &&
+            (simulator.isHidden ? !showTodos || canSplit : !showTodos && canSplit)
+        notes.setVisible(showNotes, rememberChoice: false)
+        todos.setVisible(showTodos, rememberChoice: false)
         render()
     }
 
     private func render() {
-        isHidden = !notes.available || (notes.isHidden && simulator.isHidden)
+        let current = visible
+        isHidden = !notes.available || current.isEmpty
         simulator.setSharedHeaderVisible(!isHidden)
         barHeight.constant = isHidden ? 0 : 44
-        tabs.selectedSegment = isSplit ? -1 : notes.isHidden ? 1 : 0
+        tabs.selectedSegment = current.count == 1 ? current.first!.rawValue : -1
         split.isEnabled = canSplit
-        let hint = isSplit ? "Return to one tab" : canSplit ? "Show side by side" : "Widen the window to split"
+        let hint = canSplit ? "Choose two panels" : "Widen the window to split"
         split.toolTip = hint
-        split.image = NSImage(systemSymbolName: isSplit ? "rectangle" : "rectangle.split.2x1",
-                              accessibilityDescription: hint)
+        split.image = NSImage(systemSymbolName: "rectangle.split.2x1", accessibilityDescription: hint)
         needsLayout = true
     }
 
-    private func show(notes includeNotes: Bool, simulator includeSimulator: Bool, focus: Bool = false) {
+    private func show(_ selection: Set<Tab>, focus: Bool = false) {
         switching = true
-        notes.setVisible(includeNotes)
-        if simulator.isHidden == includeSimulator { simulator.toggle() }
+        notes.setVisible(selection.contains(.notes))
+        todos.setVisible(selection.contains(.todos))
+        if simulator.isHidden == selection.contains(.simulator) { simulator.toggle() }
         switching = false
         render()
-        if includeNotes && focus {
+        if focus && selection == [.notes] {
             DispatchQueue.main.async { [weak self] in
                 guard let self, !self.notes.isHidden else { return }
                 self.notes.focus()
@@ -130,30 +147,49 @@ final class WorkspaceSidebar: NSView {
     }
 
     @objc private func selectTab() {
-        let selected = tabs.selectedSegment == 0
-        show(notes: selected, simulator: !selected, focus: selected)
+        guard let tab = Tab(rawValue: tabs.selectedSegment) else { return }
+        show([tab], focus: true)
     }
 
     @objc private func toggleSplit() {
-        if isSplit {
-            let selected = notes.editing
-            show(notes: selected, simulator: !selected, focus: selected)
-        } else if canSplit {
-            show(notes: true, simulator: true)
+        let menu = NSMenu()
+        for (index, name) in ["Todos + Simulator", "Notes + Simulator", "Notes + Todos"].enumerated() {
+            let item = menu.addItem(withTitle: name, action: #selector(choosePair(_:)), keyEquivalent: "")
+            item.tag = index
+            item.target = self
+            item.state = isSplit && !visible.contains(Tab(rawValue: index)!) ? .on : .off
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: 0), in: split)
+    }
+
+    @objc func choosePair(_ item: NSMenuItem) {
+        guard canSplit, let omitted = Tab(rawValue: item.tag) else { return }
+        show(Set(Tab.allCases).subtracting([omitted]))
+    }
+
+    @objc private func closeSidebar() { show([]) }
+
+    private func toggle(_ tab: Tab) {
+        let current = visible
+        if current.contains(tab) {
+            show(current.subtracting([tab]))
+        } else {
+            show([tab], focus: true)
         }
     }
 
-    @objc private func closeSidebar() { show(notes: false, simulator: false) }
+    func toggleNotes() -> Bool { toggleTool(.notes) }
+    func toggleTodos() -> Bool { toggleTool(.todos) }
 
-    func toggleNotes() -> Bool {
+    private func toggleTool(_ tab: Tab) -> Bool {
         guard herdr else { return false }
         guard notes.available else { NSSound.beep(); return true }
-        show(notes: notes.isHidden, simulator: isSplit, focus: true)
+        toggle(tab)
         return true
     }
 
     func toggleSimulator() {
-        show(notes: isSplit, simulator: simulator.isHidden)
+        if notes.available { toggle(.simulator) } else { simulator.toggle() }
     }
 }
 

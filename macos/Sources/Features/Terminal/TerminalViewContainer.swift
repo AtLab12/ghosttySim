@@ -73,6 +73,9 @@ class TerminalViewContainer: NSView {
         }
         addSubview(simulatorPanel)
         sidebar.notes.returnFocus = simulatorPanel.returnFocus
+        sidebar.todos.returnFocus = simulatorPanel.returnFocus
+        sidebar.todos.progressChanged = { [weak usageBar] in usageBar?.setTodoProgress($0) }
+        usageBar.toggleTodos = { [weak self] in _ = self?.sidebar.toggleTodos() }
         usageBar.toggleNotes = { [weak self] in _ = self?.sidebar.toggleNotes() }
         let resources = ResourceSidebar(totals: usageBar.totals)
         usageBar.detailsChanged = { [weak resources] in resources?.setDetailsVisible($0) }
@@ -82,7 +85,7 @@ class TerminalViewContainer: NSView {
             self?.sidebar.setHerdr(active)
         }
         usageBar.install(in: self, terminal: terminalView, panel: simulatorPanel,
-                         notesPanel: sidebar.notes, header: sidebar, resources: resources)
+                         notesPanel: sidebar.notes, header: sidebar, todoPanel: sidebar.todos, resources: resources)
         sidebar.attach(to: self, terminal: terminalView)
     }
 
