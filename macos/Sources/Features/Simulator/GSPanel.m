@@ -111,7 +111,7 @@ static CGFloat clampWidth(CGFloat width) {
   GSPanelDivider *divider;
   NSScrollView *viewport;
   NSPopUpButton *picker;
-  NSButton *closeButton, *homeButton, *retry, *powerButton;
+  NSButton *closeButton, *homeButton, *screenshotButton, *retry, *powerButton;
   NSTextField *status;
   GSScreen *screen;
   NSString *scope, *layoutKey;
@@ -149,6 +149,10 @@ static CGFloat clampWidth(CGFloat width) {
                        title:@"Hide simulator (⌘⇧S)"
                       action:@selector(toggle)];
   homeButton = [self button:@"house" title:@"Home" action:@selector(home)];
+  screenshotButton = [self button:@"camera"
+                            title:@"Save simulator screenshot to Downloads"
+                           action:@selector(takeScreenshot)];
+  screenshotButton.enabled = NO;
   powerButton = [self button:@"power"
                        title:@"Shut down selected simulator"
                       action:@selector(confirmShutdown)];
@@ -248,9 +252,10 @@ static CGFloat clampWidth(CGFloat width) {
   CGFloat top = height - self.safeAreaInsets.top;
   divider.frame = NSMakeRect(0, 0, 10, top);
   CGFloat controls = width + (closeButton.hidden ? 26 : -6);
-  picker.frame = NSMakeRect(16, top - 36, MAX(10, controls - 123), 26);
-  powerButton.frame = NSMakeRect(controls - 100, top - 36, 28, 26);
-  homeButton.frame = NSMakeRect(controls - 68, top - 36, 28, 26);
+  picker.frame = NSMakeRect(16, top - 36, MAX(10, controls - 155), 26);
+  powerButton.frame = NSMakeRect(controls - 132, top - 36, 28, 26);
+  homeButton.frame = NSMakeRect(controls - 100, top - 36, 28, 26);
+  screenshotButton.frame = NSMakeRect(controls - 68, top - 36, 28, 26);
   closeButton.frame = NSMakeRect(width - 42, top - 36, 28, 26);
   status.frame = NSMakeRect(16, height / 2 - 35, MAX(width - 32, 1), 50);
   retry.frame = NSMakeRect(width / 2 - 50, height / 2 - 76, 100, 30);
@@ -284,6 +289,79 @@ static CGFloat clampWidth(CGFloat width) {
 - (void)home {
   [screen home];
 }
+
+- (NSURL *)screenshotDirectory {
+  return [NSFileManager.defaultManager URLsForDirectory:NSDownloadsDirectory
+                                              inDomains:NSUserDomainMask]
+      .firstObject;
+}
+
+- (void)resetScreenshotIcon {
+  [NSObject
+      cancelPreviousPerformRequestsWithTarget:self
+                                     selector:@selector(resetScreenshotIcon)
+                                       object:nil];
+  screenshotButton.image =
+      [NSImage imageWithSystemSymbolName:@"camera"
+                accessibilityDescription:screenshotButton.toolTip];
+}
+
+- (void)takeScreenshot {
+  NSString *identifier = picker.selectedItem.representedObject;
+  if (!screen || !identifier || !screenshotButton.enabled)
+    return;
+
+  // Capture the selected device, independent of the panel's scale and scroll.
+  NSUInteger current = generation;
+  NSURL *directory = self.screenshotDirectory;
+  NSDate *date = NSDate.date;
+  [self resetScreenshotIcon];
+  screenshotButton.enabled = NO;
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    // Some simctl versions interpret "-" as a literal filename. Stage a
+    // complete PNG before moving it into Downloads without replacing files.
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSURL *temporary = [[fm.temporaryDirectory
+        URLByAppendingPathComponent:NSUUID.UUID.UUIDString]
+        URLByAppendingPathExtension:@"png"];
+    BOOL captured =
+        simctl(@[
+          @"io", identifier, @"screenshot", @"--type=png", temporary.path
+        ]) != nil;
+    NSDateFormatter *formatter = [NSDateFormatter new];
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    formatter.dateFormat = @"yyyy-MM-dd HH.mm.ss.SSS";
+    NSString *name = [NSString
+        stringWithFormat:@"GhosttySim %@.png", [formatter stringFromDate:date]];
+    NSURL *file = [directory URLByAppendingPathComponent:name];
+    NSError *error = nil;
+    BOOL saved = captured && file &&
+                 [fm moveItemAtURL:temporary toURL:file error:&error];
+    if (!saved)
+      [fm removeItemAtURL:temporary error:nil];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (current != self->generation)
+        return;
+      self->screenshotButton.enabled = YES;
+      if (!saved) {
+        NSAlert *alert = [NSAlert new];
+        alert.messageText = @"Couldn’t save simulator screenshot";
+        alert.informativeText = error.localizedDescription
+                                    ?: @"Check that the simulator is running "
+                                       @"and Downloads is available.";
+        [alert beginSheetModalForWindow:self.window completionHandler:nil];
+        return;
+      }
+      self->screenshotButton.image =
+          [NSImage imageWithSystemSymbolName:@"checkmark"
+                    accessibilityDescription:@"Screenshot saved to Downloads"];
+      [self performSelector:@selector(resetScreenshotIcon)
+                 withObject:nil
+                 afterDelay:1];
+    });
+  });
+}
+
 - (void)detach {
   generation++;
   if (screen && self.window.firstResponder == screen) {
@@ -296,6 +374,8 @@ static CGFloat clampWidth(CGFloat width) {
   screen = nil;
   viewport.hidden = YES;
   homeButton.enabled = NO;
+  screenshotButton.enabled = NO;
+  [self resetScreenshotIcon];
   powerButton.enabled = NO;
 }
 - (NSDictionary *)settings {
@@ -481,6 +561,7 @@ static CGFloat clampWidth(CGFloat width) {
       panel->status.stringValue = @"";
       panel->screen = view;
       panel->homeButton.enabled = YES;
+      panel->screenshotButton.enabled = YES;
       [panel->viewport.documentView addSubview:view];
       panel->viewport.hidden = NO;
       [panel->viewport.contentView scrollToPoint:NSZeroPoint];

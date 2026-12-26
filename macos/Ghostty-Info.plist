@@ -4,6 +4,8 @@
 <dict>
 	<key>NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac</key>
 	<true/>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>GhosttySim saves simulator screenshots to Downloads when you click the camera button.</string>
 	<key>NSDockTilePlugIn</key>
 	<string>DockTilePlugin.plugin</string>
 	<key>CFBundleDocumentTypes</key>
