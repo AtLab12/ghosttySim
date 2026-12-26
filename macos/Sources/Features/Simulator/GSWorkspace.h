@@ -10,5 +10,9 @@
 @property(nonatomic, readonly, copy) NSString *socketPath;
 + (NSDictionary *)resourceSnapshotAtPath:(NSString *)path
     NS_SWIFT_NAME(resourceSnapshot(at:));
++ (NSDictionary<NSString *, id> *)sendMethod:(NSString *)method
+                                     params:(NSDictionary *)params
+                                     atPath:(NSString *)path
+    NS_SWIFT_NAME(send(_:params:at:));
 - (void)start;
 @end

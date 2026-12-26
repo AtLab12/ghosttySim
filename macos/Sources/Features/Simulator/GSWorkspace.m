@@ -66,6 +66,19 @@ static NSDictionary *readMessage(FILE *file) {
   return _path;
 }
 
++ (NSDictionary *)sendMethod:(NSString *)method params:(NSDictionary *)params atPath:(NSString *)path {
+  NSDictionary *payload = @{@"id": @"gsim", @"method": method, @"params": params};
+  NSData *json = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+  if (!json)
+    return nil;
+  FILE *file = request(path, [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]);
+  if (!file)
+    return nil;
+  id result = readMessage(file)[@"result"];
+  fclose(file);
+  return [result isKindOfClass:NSDictionary.class] ? result : nil;
+}
+
 // One snapshot covers background tabs as well as the visible panes. Discard
 // command lines and terminal metadata before returning to the UI.
 + (NSDictionary *)resourceSnapshotAtPath:(NSString *)path {
@@ -96,14 +109,11 @@ static NSDictionary *readMessage(FILE *file) {
       NSMutableSet *pids = roots[pane[@"workspace_id"]];
       if (!identifier || !pids)
         return nil;
-      NSDictionary *payload = @{@"id": @"stats", @"method": @"pane.process_info",
-                                @"params": @{@"pane_id": identifier}};
-      NSData *json = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
-      FILE *file = request(path, [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]);
-      if (!file)
+      NSDictionary *result = [self sendMethod:@"pane.process_info"
+                                      params:@{@"pane_id": identifier} atPath:path];
+      if (!result)
         return nil;
-      NSDictionary *info = readMessage(file)[@"result"][@"process_info"];
-      fclose(file);
+      NSDictionary *info = result[@"process_info"];
       NSNumber *shell = info[@"shell_pid"];
       if ([shell isKindOfClass:NSNumber.class] && shell.intValue > 0)
         [pids addObject:shell];
