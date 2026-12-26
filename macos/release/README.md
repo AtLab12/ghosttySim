@@ -22,3 +22,7 @@ xcrun swiftc macos/Sources/Features/Simulator/GsimIntegration.swift macos/Simula
 ```
 
 Keep the APFS format and avoid setting Finder metadata on the signed bundle. HFS+ can change Unicode filenames after signing. Adding a FinderInfo attribute can also break strict validation.
+
+## GitHub downloads
+
+Use a fresh output directory for each version. Upload `GhosttySim-arm64.dmg` and `SHA256SUMS.txt` together. The README uses `releases/latest/download/GhosttySim-arm64.dmg`, so keep that filename stable and mark public builds intended for the download button as Latest. Verify the download against the local checksum after publishing.

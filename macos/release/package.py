@@ -66,7 +66,7 @@ def package(args, staging):
         "--entitlements", ROOT / "macos/GhosttyReleaseLocal.entitlements", app)
     run("codesign", "--verify", "--deep", "--strict", app)
     args.output.mkdir(parents=True, exist_ok=True)
-    image = args.output / f"GhosttySim-{version}-arm64.dmg"
+    image = args.output / "GhosttySim-arm64.dmg"
     if image.exists():
         raise FileExistsError(image)
     # APFS preserves the Unicode spelling of signed theme filenames. HFS+ decomposes them.
