@@ -5,6 +5,12 @@ import Foundation
 struct AppRunPane {
     let path: String
     let workspaceKey: String
+    var checkout: String?
+
+    static var executable: URL {
+        Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/gsim")
+    }
+
     private typealias Object = [String: Any]
     private static let label = "App run"
 
@@ -71,6 +77,23 @@ struct AppRunPane {
         return false
     }
 
+    private func directory(_ pane: Object) -> String? {
+        let cwd = (pane["foreground_cwd"] as? String) ?? (pane["cwd"] as? String)
+        guard let checkout, !checkout.isEmpty else { return cwd }
+        // Keep directory-scoped legacy commands working inside a linked checkout.
+        if let cwd, cwd.hasPrefix(checkout + "/") { return cwd }
+        return checkout
+    }
+
+    func activeDirectory() -> String? {
+        guard let layout = request("pane.layout")?["layout"] as? Object,
+              let workspace = layout["workspace_id"] as? String,
+              workspaceKey == "sim.v1.\(path).\(workspace)",
+              let focused = layout["focused_pane_id"] as? String,
+              let pane = request("pane.get", ["pane_id": focused])?["pane"] as? Object else { return nil }
+        return directory(pane)
+    }
+
     func run() -> String? {
         guard let layout = request("pane.layout")?["layout"] as? Object,
               let workspace = layout["workspace_id"] as? String,
@@ -88,6 +111,7 @@ struct AppRunPane {
               let source = visible.first(where: { $0["pane_id"] as? String == focused })
         else { return "Herdr layout changed. Retry in the active tab." }
 
+        guard let cwd = directory(source), cwd.hasPrefix("/") else { return "Missing run directory." }
         let matches = visible.filter { $0["label"] as? String == Self.label }
         guard matches.count < 2 else { return "More than one pane is named App run." }
         if layout["zoomed"] as? Bool == true,
@@ -98,8 +122,7 @@ struct AppRunPane {
         if let existing = matches.first?["pane_id"] as? String {
             id = existing
         } else {
-            guard let cwd = (source["foreground_cwd"] ?? source["cwd"]) as? String,
-                  let created = split(tiles, cwd: cwd) else { return "Could not create App run." }
+            guard let created = split(tiles, cwd: cwd) else { return "Could not create App run." }
             id = created
         }
 
@@ -109,7 +132,13 @@ struct AppRunPane {
               let pane = request("pane.get", ["pane_id": id])?["pane"] as? Object,
               pane["tab_id"] as? String == tab, pane["label"] as? String == Self.label
         else { return "Herdr switched tabs or changed the run pane." }
-        guard request("pane.send_input", ["pane_id": id, "text": "gsim run", "keys": ["Enter"]]) != nil
+        // Never send a checkout path as literal terminal input. A reused shell
+        // can still be in the directory that was active on the previous run.
+        let binary = Self.executable.path
+        guard binary.rangeOfCharacter(from: .controlCharacters) == nil else { return "Invalid app path." }
+        let quoted = binary.replacingOccurrences(of: "'", with: "'\\''")
+        let command = "'\(quoted)' run --from64 \(Data(cwd.utf8).base64EncodedString())"
+        guard request("pane.send_input", ["pane_id": id, "text": command, "keys": ["Enter"]]) != nil
         else { return "Could not send gsim run." }
         return nil
     }

@@ -5,6 +5,7 @@ import AppKit
 final class CodexUsageBar: NSView {
     var foregroundPIDs: (() -> [Int])?
     let totals = NSTextField(labelWithString: "")
+    let targets = RunTargetControl()
     private let details = NSButton()
     var detailsChanged: ((Bool) -> Void)?
     private var hasResources = false
@@ -198,7 +199,11 @@ final class CodexUsageBar: NSView {
         NSLayoutConstraint.activate(centerOffsets)
         totalCenter = totals.centerYAnchor.constraint(equalTo: content.centerYAnchor)
         totalCenter?.isActive = true
-        totalLimit = totals.trailingAnchor.constraint(lessThanOrEqualTo: todos.leadingAnchor, constant: -12)
+        content.addSubview(targets)
+        targets.trailingAnchor.constraint(equalTo: todos.leadingAnchor, constant: -12).isActive = true
+        targets.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor, constant: 8).isActive = true
+        targets.centerYAnchor.constraint(equalTo: todos.centerYAnchor).isActive = true
+        totalLimit = totals.trailingAnchor.constraint(lessThanOrEqualTo: targets.leadingAnchor, constant: -12)
         NSLayoutConstraint.activate([
             totals.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor, constant: 10),
             totals.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -10),
@@ -242,12 +247,13 @@ final class CodexUsageBar: NSView {
         // briefly covers this terminal.
         guard window?.occlusionState.contains(.visible) == true else { return }
         setActive(foregroundPIDs?().contains(where: { Self.isHerdr($0) }) == true)
+        if active { targets.refresh() }
         if active && nextRead <= Date() { reload() }
     }
 
     override func layout() {
         super.layout()
-        let narrow = hasResources && bounds.width < 890
+        let narrow = hasResources && bounds.width < 1070
         guard narrow != stacked else { return }
         stacked = narrow
         totalLimit?.isActive = hasResources && !narrow

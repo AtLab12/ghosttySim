@@ -652,14 +652,15 @@ class AppDelegate: NSObject,
 
     @MainActor private var appRunPending = false
 
-    @MainActor private func runInHerdr() {
+    @MainActor func runInHerdr() {
         guard !appRunPending, let path = GSWorkspace.shared.socketPath,
               let key = GSWorkspace.shared.key else { return }
+        let checkout = GSWorkspace.shared.checkout
         appRunPending = true
         Task {
             defer { appRunPending = false }
             let error = await Task.detached(priority: .userInitiated) {
-                AppRunPane(path: path, workspaceKey: key).run()
+                AppRunPane(path: path, workspaceKey: key, checkout: checkout).run()
             }.value
             if let error {
                 Self.logger.error("App run: \(error, privacy: .public)")

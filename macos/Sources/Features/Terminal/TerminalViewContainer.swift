@@ -75,6 +75,7 @@ class TerminalViewContainer: NSView {
         sidebar.notes.returnFocus = simulatorPanel.returnFocus
         sidebar.todos.returnFocus = simulatorPanel.returnFocus
         sidebar.todos.progressChanged = { [weak usageBar] in usageBar?.setTodoProgress($0) }
+        usageBar.targets.onRun = { (NSApp.delegate as? AppDelegate)?.runInHerdr() }
         usageBar.toggleTodos = { [weak self] in _ = self?.sidebar.toggleTodos() }
         usageBar.toggleNotes = { [weak self] in _ = self?.sidebar.toggleNotes() }
         let resources = ResourceSidebar(totals: usageBar.totals)

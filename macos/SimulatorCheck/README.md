@@ -20,9 +20,9 @@ The [Homebrew tap](https://github.com/AtLab12/homebrew-ghosttysim#finder-and-the
 
 ## App run shortcut
 
-Press **⌘R** with a local Herdr terminal focused. GhosttySim looks for a pane named **App run** in the current tab. The first run uses the focused pane’s directory and keeps keyboard focus where it was. The new pane is a regular Herdr split, so you can resize or close it. A zoomed tab returns to its split layout so the output is visible.
+Press **⌘R** with a local Herdr terminal focused or click **▶** beside the [run target picker](../gsim/README.md#monorepo-run-targets). GhosttySim looks for a pane named **App run** in the current tab. The first run uses the focused pane’s directory and keeps keyboard focus where it was. The new pane is a regular Herdr split, so you can resize or close it. A zoomed tab returns to its split layout so the output is visible.
 
-Keep **App run** dedicated to builds with an empty shell prompt between runs. Herdr submits `gsim run` as terminal input. Reuse preserves that pane’s current directory. If another process is in the foreground, the shortcut beeps and leaves it running. To stop it, focus that pane and press **Ctrl+C**.
+Keep **App run** dedicated to builds with an empty shell prompt between runs. Herdr submits `gsim run` as terminal input. Each invocation passes the current checkout or focused directory to the bundled CLI, even on reuse. The pane’s shell stays in its own directory. If another process is in the foreground, the shortcut beeps and leaves it running. To stop it, focus that pane and press **Ctrl+C**.
 
 To check the shortcut, try a single pane, then side-by-side and stacked panes in separate tabs. Confirm the single-pane split spans the bottom, the other layouts get a bottom-right split, and the original pane keeps focus. Press **⌘R** during a build and after it finishes. Only the latter should start another build. Switch workspaces and check that each runs on its selected simulator. Outside Herdr, **⌘R** keeps its usual binding.
 
@@ -54,7 +54,7 @@ for file in "$base"/*.m; do
   xcrun clang -Wall -fobjc-arc -fmodules -I"$base" -c "$file" -o "$out/$(basename "$file").o"
 done
 printf '#import "GSPanel.h"\n#import "GSWorkspace.h"\n' > "$out/Notes.h"
-xcrun swiftc -import-objc-header "$out/Notes.h" -I "$base" "$base"/{TodoStore,TodoPanel,TodoForm,WorkspaceNotes,WorkspaceSidebar,NotesPanel,CodexUsage,CodexUsageBar}.swift macos/SimulatorCheck/NotesCheck.swift "$out"/*.o -framework MetalKit -framework Metal -framework Cocoa -framework IOSurface -o "$out/NotesCheck"
+xcrun swiftc -import-objc-header "$out/Notes.h" -I "$base" "$base"/{TodoStore,TodoPanel,TodoForm,WorkspaceNotes,WorkspaceSidebar,NotesPanel,CodexUsage,AppRunPane,RunTargets,CodexUsageBar}.swift macos/SimulatorCheck/NotesCheck.swift "$out"/*.o -framework MetalKit -framework Metal -framework Cocoa -framework IOSurface -o "$out/NotesCheck"
 "$out/NotesCheck"
 ```
 
@@ -129,7 +129,7 @@ Run with a local Herdr client running and Codex configured for the existing foot
 base=macos/Sources/Features/Simulator
 out=$(mktemp -d)
 xcrun clang -Wall -fobjc-arc -fmodules -I"$base" -c "$base/GSWorkspace.m" -o "$out/GSWorkspace.o"
-xcrun swiftc -import-objc-header "$base/GSWorkspace.h" -I "$base" "$base"/{ResourceSampler,ResourceSidebar,CodexUsage,CodexUsageBar}.swift macos/SimulatorCheck/ResourceCheck.swift "$out/GSWorkspace.o" -framework Cocoa -o "$out/ResourceCheck"
+xcrun swiftc -import-objc-header "$base/GSWorkspace.h" -I "$base" "$base"/{ResourceSampler,ResourceSidebar,CodexUsage,AppRunPane,RunTargets,CodexUsageBar}.swift macos/SimulatorCheck/ResourceCheck.swift "$out/GSWorkspace.o" -framework Cocoa -o "$out/ResourceCheck"
 HERDR_SOCKET_PATH="$HOME/.config/herdr/herdr.sock" "$out/ResourceCheck" "$(pgrep -x herdr | head -1)"
 ```
 
@@ -150,4 +150,16 @@ For the offscreen check, pass the PID of a local Herdr process with a signed-in 
 ```sh
 xcrun swiftc macos/Sources/Features/Simulator/CodexUsage*.swift macos/SimulatorCheck/CodexUsageCheck.swift -o /tmp/CodexUsageCheck
 /tmp/CodexUsageCheck "$HERDR_PID"
+```
+
+### Run target settings check
+
+Run from the repository root with the updated application path. This test uses a temporary checkout and configuration directory.
+
+```sh
+base=macos/Sources/Features/Simulator
+out=$(mktemp -d)
+xcrun clang -Wall -fobjc-arc -fmodules -I"$base" -c "$base/GSWorkspace.m" -o "$out/GSWorkspace.o"
+xcrun swiftc -import-objc-header "$base/GSWorkspace.h" -I "$base" "$base"/{AppRunPane,RunTargets}.swift macos/SimulatorCheck/TargetCheck.swift "$out/GSWorkspace.o" -framework Cocoa -o "$out/TargetCheck"
+"$out/TargetCheck" /Applications/GhosttySim.app/Contents/MacOS/gsim
 ```
