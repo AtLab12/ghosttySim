@@ -2,7 +2,7 @@
 
 Open GhosttySim and select an iOS simulator in the Herdr workspace with **⌘⇧S**. From your project, run `gsim run`. The app reveals the saved simulator, boots it if needed, and waits for the Metal display to attach. If you have not selected a phone, choose one in the panel and repeat the command. No project files are read for runner configuration.
 
-The only command is `gsim run`. The terminal invokes the configured executable directly, preserving its PATH, interactive input, output, signals, and exit status. Your runner owns the build, install and launch. It must honor the supplied device identifier. Its own behavior determines whether it opens Device Hub.
+The terminal invokes the configured executable directly, preserving its PATH, interactive input, output, signals, and exit status. Your runner owns the build, install and launch. It must honor the supplied device identifier. Its own behavior determines whether it opens Device Hub.
 
 ## Configuration
 
@@ -28,6 +28,34 @@ args = ["--target", "//ios/App:MainApp", "--simulator", "{device.udid}"]
 A matching root applies to the whole directory tree and runs from that root. The deepest match in each priority group wins and replaces the entire global command. Duplicate matching roots and malformed settings fail before launching. Use absolute roots or paths starting with ~/ and double quotes. The supported TOML subset includes the two sections above, double-quoted JSON-compatible strings, string arrays, and # comments. No shell substitution occurs. Use one executable in command and one entry per argument. To use pipelines or shell-specific setup, point command at a trusted executable script.
 
 The CLI substitutes `{device.udid}` within each argument. The child also receives `GSIM_DEVICE_UDID`, `GSIM_WORKSPACE_ID`, `GSIM_PROJECT_ROOT` and `GSIM_CONFIG_PATH`. Standalone mode has an empty workspace ID. While preparing the device, a different Herdr workspace or a changed simulator cancels the request. Once the child starts, its target stays fixed even during workspace changes.
+
+## Monorepo run targets
+
+In Herdr, use **Run target → Add Target** in the footer. Choose a directory inside the checkout, an executable and a JSON array of arguments. The first target becomes the repository default. Choose a target to pin it to just this worktree. **Reset to Repository Default** resumes inheritance. **Set as Repository Default** changes all unpinned worktrees. Use **Manage Targets** to edit or remove an app across the repository.
+
+Press **▶** or **⌘R** to run in the native App run pane. Running `gsim run` anywhere in the same Git checkout uses the same selection. The simulator still belongs to the Herdr workspace. The `gsim-setup` skill asks for apps and paths on first setup. It recognizes existing project settings on later visits and asks only about path updates.
+
+For manual setup, put the targets in the project file for the **main checkout root**. Keep the IDs stable when renaming apps or changing paths.
+
+```toml
+[project]
+root = "~/Developer/Company"
+default_target = "shop"
+
+[targets.shop]
+name = "Shop"
+path = "apps/shop"
+command = "flutter"
+args = ["run", "-d", "{device.udid}"]
+
+[targets.admin]
+name = "Admin"
+path = "."
+command = "./tools/ios-run"
+args = ["--target", "//ios/Admin:App", "--simulator", "{device.udid}"]
+```
+
+Paths resolve inside the active checkout. A missing folder stops the run before simulator startup. Targets take precedence over directory commands throughout this checkout. Removing the last target restores the previous directory and global rules. Worktree selections are stored locally under `gsim/worktrees/`. Removed targets fall back to the default. `GSIM_TARGET` contains the selected ID and `GSIM_BUILD_DIR` is unique per checkout and target. Use `gsim --targets` to inspect the local selection without launching anything. Its JSON includes your project configuration, so keep it private.
 
 ## Git worktrees
 

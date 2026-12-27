@@ -1,4 +1,4 @@
 interface:
   display_name: "Set up gsim run"
-  short_description: "Configure gsim from an example simulator command"
-  default_prompt: "Use $gsim-setup to configure gsim run for this project from my usual command."
+  short_description: "Set up app targets or update existing project paths"
+  default_prompt: "Use $gsim-setup to check this project for existing targets first, then set up apps or update paths."
