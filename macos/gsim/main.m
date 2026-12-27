@@ -2,6 +2,7 @@
 #import <CommonCrypto/CommonDigest.h>
 #import <errno.h>
 #import <stdlib.h>
+#import <sys/stat.h>
 
 __attribute__((noreturn)) static void fail(NSString *reason) {
   fprintf(stderr, "gsim: %s\n", reason.UTF8String);
@@ -26,6 +27,8 @@ static NSDictionary *parse(NSString *file) {
         stringWithFormat:@"%@ — %@", file, error.localizedDescription]);
   NSString *section = nil, *pending = nil;
   NSMutableDictionary *values = [NSMutableDictionary dictionary];
+  NSMutableDictionary *targets = [NSMutableDictionary dictionary];
+  NSMutableDictionary *destination = values;
   NSInteger lineNumber = 0;
   for (NSString *raw in [text componentsSeparatedByString:@"\n"]) {
     lineNumber++;
@@ -54,6 +57,16 @@ static NSDictionary *parse(NSString *file) {
       pending = nil;
     }
     if ([line isEqual:@"[project]"] || [line isEqual:@"[commands.run]"]) {
+      destination = values;
+      section = line;
+      continue;
+    }
+    if ([line rangeOfString:@"^\\[targets\\.[A-Za-z0-9_-]+\\]$"
+                    options:NSRegularExpressionSearch].location != NSNotFound) {
+      NSString *identifier = [line substringWithRange:NSMakeRange(9, line.length - 10)];
+      if (targets[identifier])
+        fail([where stringByAppendingString:@" — duplicate run target"]);
+      destination = targets[identifier] = [NSMutableDictionary dictionary];
       section = line;
       continue;
     }
@@ -66,9 +79,10 @@ static NSDictionary *parse(NSString *file) {
     NSString *value = trim([line substringFromIndex:NSMaxRange(sep)]);
     BOOL array = [key isEqual:@"args"];
     if (!([section isEqual:@"[project]"]
-              ? [key isEqual:@"root"]
-              : ([key isEqual:@"command"] || array)) ||
-        values[key])
+              ? ([key isEqual:@"root"] || [key isEqual:@"default_target"])
+              : ([key isEqual:@"command"] || array ||
+                 (destination != values && ([key isEqual:@"name"] || [key isEqual:@"path"])))) ||
+        destination[key])
       fail([where
           stringByAppendingFormat:@" — unknown or duplicate setting %@", key]);
     if (array && [value hasPrefix:@"["] && ![value hasSuffix:@"]"]) {
@@ -92,10 +106,23 @@ static NSDictionary *parse(NSString *file) {
           [part rangeOfString:@"\0"].location != NSNotFound)
         fail([where stringByAppendingString:@" — invalid string"]);
     }
-    values[key] = parsed;
+    destination[key] = parsed;
   }
   if (pending)
     fail([file stringByAppendingString:@" — incomplete args array"]);
+  if (targets.count || values[@"default_target"]) {
+    if (!values[@"root"] || !targets[values[@"default_target"] ?: @""])
+      fail([file stringByAppendingString:@" — specify root and a valid default_target"]);
+    for (NSDictionary *target in targets.allValues) {
+      NSString *path = target[@"path"];
+      if (!target[@"name"] || !target[@"command"] || !path ||
+          path.isAbsolutePath || [path hasPrefix:@"~"] ||
+          [path.pathComponents containsObject:@".."])
+        fail([file stringByAppendingString:@" — targets need name, command and checkout-relative path"]);
+    }
+    values[@"targets"] = targets;
+  }
+  values[@"source"] = text;
   return values;
 }
 
@@ -170,10 +197,15 @@ static NSString *primaryCheckout(NSString *checkout) {
   return nil;
 }
 
-static NSDictionary *configuration(NSString *directory) {
+static NSString *buildDirectory(NSString *path);
+
+static NSDictionary *configuration(NSString *directory, BOOL inspect) {
   NSString *cwd = canonical(NSFileManager.defaultManager.currentDirectoryPath);
   NSString *checkout = checkoutRoot(cwd);
   NSString *primary = checkout ? primaryCheckout(checkout) : nil;
+  NSString *repo = primary ?: checkout;
+  NSDictionary *project = nil;
+  NSString *projectFile = nil;
   NSString *folder = [directory stringByAppendingPathComponent:@"projects"];
   NSString *global = [directory stringByAppendingPathComponent:@"config.toml"];
   NSString *selected = global, *root = nil;
@@ -189,7 +221,12 @@ static NSDictionary *configuration(NSString *directory) {
     if (![name.pathExtension isEqual:@"toml"] || [name hasPrefix:@"."])
       continue;
     NSString *file = [folder stringByAppendingPathComponent:name];
-    NSString *path = canonical(parse(file)[@"root"]);
+    NSDictionary *entry = parse(file);
+    NSString *path = canonical(entry[@"root"]);
+    if ([path isEqual:repo]) {
+      project = entry;
+      projectFile = file;
+    }
     if (!path.isAbsolutePath)
       fail([file stringByAppendingString:
                      @" — set [project] root to an absolute path or ~/…"]);
@@ -215,6 +252,48 @@ static NSDictionary *configuration(NSString *directory) {
       selected = file;
       root = candidate;
     }
+  }
+  NSDictionary *targets = project[@"targets"];
+  if (inspect || targets) {
+    if (!repo)
+      fail(@"Open a Git checkout to configure run targets.");
+    // Git recreates the administrative directory when a worktree is replaced.
+    NSString *gitDir = gitOutput(@[ @"rev-parse", @"--absolute-git-dir" ]);
+    struct stat info;
+    if (![gitDir hasSuffix:@"\n"] ||
+        stat([gitDir substringToIndex:gitDir.length - 1].fileSystemRepresentation, &info))
+      fail(@"Cannot identify the active Git worktree.");
+    NSString *identity = [NSString stringWithFormat:@"%@:%llu:%lld:%ld", checkout,
+        (unsigned long long)info.st_ino, (long long)info.st_birthtimespec.tv_sec,
+        info.st_birthtimespec.tv_nsec];
+    NSString *state = [directory stringByAppendingPathComponent:
+        [@"worktrees/" stringByAppendingString:buildDirectory(identity).lastPathComponent]];
+    NSString *saved = [NSString stringWithContentsOfFile:state encoding:NSUTF8StringEncoding error:nil];
+    NSString *override = saved && targets[saved] ? saved : nil;
+    NSString *identifier = override ?: project[@"default_target"];
+    if (inspect) {
+      NSString *filename = [buildDirectory(repo).lastPathComponent stringByAppendingString:@".toml"];
+      return @{
+        @"repo": repo, @"checkout": checkout,
+        @"file": projectFile ?: [folder stringByAppendingPathComponent:filename],
+        @"source": project[@"source"] ?: @"", @"targets": targets ?: @{},
+        @"defaultTarget": project[@"default_target"] ?: @"",
+        @"override": override ?: @"", @"state": state,
+        @"legacyCommand": project[@"command"] ?: @"", @"legacyArgs": project[@"args"] ?: @[]
+      };
+    }
+    NSDictionary *target = targets[identifier];
+    root = canonical([checkout stringByAppendingPathComponent:target[@"path"]]);
+    BOOL directoryExists = NO;
+    if (!containsPath(checkout, root) ||
+        ![NSFileManager.defaultManager fileExistsAtPath:root isDirectory:&directoryExists] ||
+        !directoryExists)
+      fail([NSString stringWithFormat:@"Check target %@ — missing or outside this checkout: %@",
+                                     target[@"name"], root]);
+    return @{ @"file": projectFile, @"root": root, @"checkout": checkout,
+              @"buildRoot": [checkout stringByAppendingFormat:@"\n%@", identifier],
+              @"command": target[@"command"], @"args": target[@"args"] ?: @[],
+              @"target": identifier };
   }
   if (![NSFileManager.defaultManager fileExistsAtPath:selected])
     fail([NSString
@@ -298,7 +377,13 @@ static NSString *resolveDevice(NSDictionary *env) {
 
 int main(int argc, char **argv) {
   @autoreleasepool {
-    if (argc != 2 || strcmp(argv[1], "run") != 0) {
+    BOOL inspect = argc == 2 && !strcmp(argv[1], "--targets");
+    if (argc == 4 && !strcmp(argv[1], "run") && !strcmp(argv[2], "--from64")) {
+      NSData *data = [[NSData alloc] initWithBase64EncodedString:@(argv[3]) options:0];
+      NSString *path = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+      if (!path.isAbsolutePath || chdir(path.fileSystemRepresentation))
+        fail(@"Cannot open the active Herdr directory.");
+    } else if (!inspect && (argc != 2 || strcmp(argv[1], "run") != 0)) {
       fprintf(stderr, "Usage: gsim run\n");
       return 64;
     }
@@ -307,13 +392,19 @@ int main(int argc, char **argv) {
     if (!base.isAbsolutePath)
       base = [NSHomeDirectory() stringByAppendingPathComponent:@".config"];
     NSDictionary *config =
-        configuration([base stringByAppendingPathComponent:@"gsim"]);
+        configuration([base stringByAppendingPathComponent:@"gsim"], inspect);
+    if (inspect) {
+      NSData *json = [NSJSONSerialization dataWithJSONObject:config options:0 error:nil];
+      [NSFileHandle.fileHandleWithStandardOutput writeData:json];
+      return 0;
+    }
     NSString *udid = resolveDevice(env);
     NSString *root = config[@"root"];
     if (chdir(root.fileSystemRepresentation) != 0)
       fail([@"Cannot enter " stringByAppendingString:root]);
     NSString *build = buildDirectory(config[@"buildRoot"]);
     NSDictionary *exports = @{
+      @"GSIM_TARGET" : config[@"target"] ?: @"",
       @"GSIM_WORKTREE_ROOT" : config[@"checkout"],
       @"GSIM_BUILD_DIR" : build,
       @"GSIM_DEVICE_UDID" : udid,

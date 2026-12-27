@@ -1,4 +1,6 @@
 """Run with python3 WorktreeTest.py /path/to/gsim. No real device required."""
+import base64
+import json
 import contextlib
 import os
 from pathlib import Path
@@ -72,6 +74,47 @@ def check(binary, tmp, env):
     other = tmp / "other"
     subprocess.run(["git", "clone", "-q", main, other], check=True)
     run(other, other, other, fallback)
+    def inspect(cwd):
+        return json.loads(subprocess.check_output([binary, "--targets"], cwd=cwd, env=env))
+
+    def launch(cwd, source=None):
+        args = [binary, "run"]
+        if source:
+            args.extend(["--from64", base64.b64encode(os.fsencode(source)).decode()])
+        result = subprocess.check_output(args, cwd=cwd, env=env, text=True).splitlines()
+        result[0] = str(Path(result[0]).resolve())
+        return result
+
+    legacy = shared.read_text()
+    targets = legacy.replace("[project]", '[project]\ndefault_target = "shop"')
+    for key, path in [("shop", "iOS"), ("admin", "."), ("qa", "iOS")]:
+        targets += (f'\n[targets.{key}]\nname = "{key}"\npath = "{path}"\n'
+                    'command = "/bin/sh"\nargs = ["-c", "echo $PWD; echo $GSIM_TARGET; '
+                    'echo $GSIM_BUILD_DIR; echo $GSIM_DEVICE_UDID"]\n')
+    shared.write_text(targets)
+    first, second = tmp / "A/app", tmp / "B/app"
+    report = inspect(first)
+    assert Path(report["repo"]).resolve() == main and Path(report["checkout"]).resolve() == first, report
+    assert report["source"] == targets and report["defaultTarget"] == "shop"
+    original = launch(first / "iOS/Sources")
+    assert original[:2] == [str(first / "iOS"), "shop"] and original[3] == env["TEST_UDID"], original
+    state = Path(report["state"])
+    state.parent.mkdir()
+    state.write_text("qa")
+    assert launch(second, first)[2] != original[2]
+    assert launch(second, first)[1] == "qa" and launch(second)[1] == "shop"
+    shared.write_text(targets.replace('default_target = "shop"', 'default_target = "admin"'))
+    assert launch(second)[:2] == [str(second), "admin"] and launch(first)[1] == "qa"
+    state.write_text("removed")
+    assert launch(first)[1] == "admin"
+    shared.write_text(targets)
+    missing = subprocess.run([binary, "run"], cwd=main, env=env, capture_output=True)
+    assert missing.returncode and b"missing or outside" in missing.stderr
+    (main / "iOS").symlink_to(second)
+    assert subprocess.run([binary, "run"], cwd=main, env=env, capture_output=True).returncode
+    shared.write_text(legacy)
+    run(first, first, first, shared)
+    print("PASS monorepo defaults, overrides, reused pane, missing paths, symlinks and rollback")
     print("PASS worktree inheritance, overrides, isolated outputs and fallback")
 
 
