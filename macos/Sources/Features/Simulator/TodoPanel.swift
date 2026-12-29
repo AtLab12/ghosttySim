@@ -1,5 +1,11 @@
 import AppKit
 
+enum TodoPalette {
+    static let progress = NSColor(srgbRed: 0xF2 / 255.0, green: 0xF3 / 255.0, blue: 0xAE / 255.0, alpha: 1)
+    static let orange = NSColor(srgbRed: 0xF0 / 255.0, green: 0x80 / 255.0, blue: 0x3C / 255.0, alpha: 1)
+    static let blue = NSColor(srgbRed: 0x44 / 255.0, green: 0x64 / 255.0, blue: 0xAD / 255.0, alpha: 1)
+}
+
 private final class TodoList: NSView {
     override var isFlipped: Bool { true }
 }
@@ -9,12 +15,14 @@ private final class TodoCaption: NSTextField {
 }
 
 private final class TodoRow: NSView {
-    enum Action { case toggle, edit, preview, open, copyLink, move, delete }
+    enum Action { case toggle, toggleProgress, edit, preview, open, copyLink, move, delete }
     private let check = NSButton()
     private let title = NSButton()
     private let due = NSTextField(labelWithString: "")
     var rowHeight: CGFloat { due.isHidden ? 30 : 46 }
-    private let desc = NSButton()
+    private static let tagRadius: CGFloat = 5
+    private let badge = NSView()
+    private let badgeLabel = NSTextField(labelWithString: "In progress")
     private let link = NSButton()
     private let more = NSButton()
     private let action: (Action) -> Void
@@ -24,17 +32,17 @@ private final class TodoRow: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 7
-        if selected { layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.18).cgColor }
+        if selected { layer?.backgroundColor = TodoPalette.blue.withAlphaComponent(0.32).cgColor }
         let done = item.completedDay != nil
         let delayed = !done && item.plannedDay < today
         due.isHidden = done || item.plannedDay == today
         if !due.isHidden {
             due.stringValue = "Due " + TodoStore.displayDate(item.plannedDay)
             due.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-            due.textColor = delayed ? .systemOrange : .secondaryLabelColor
+            due.textColor = delayed ? TodoPalette.orange : .secondaryLabelColor
             addSubview(due)
         }
-        for button in [check, title, desc, link, more] {
+        for button in [check, title, link, more] {
             button.target = self
             button.isBordered = false
             button.title = ""
@@ -44,7 +52,7 @@ private final class TodoRow: NSView {
         check.toolTip = done ? "Reopen task" : "Mark done"
         check.image = NSImage(systemSymbolName: done ? "checkmark.circle.fill" : "circle",
                               accessibilityDescription: check.toolTip)
-        check.contentTintColor = done ? .systemGreen : delayed ? .systemOrange : .secondaryLabelColor
+        check.contentTintColor = done ? .systemGreen : delayed ? TodoPalette.orange : .secondaryLabelColor
         check.action = #selector(mark)
         title.alignment = .left
         title.cell?.lineBreakMode = .byTruncatingTail
@@ -54,15 +62,29 @@ private final class TodoRow: NSView {
             .strikethroughStyle: done ? 1 : 0
         ])
         title.toolTip = item.title + " · Due " + TodoStore.displayDate(item.plannedDay)
-        title.action = #selector(edit)
-        desc.title = "Desc"
-        desc.action = #selector(preview)
-        desc.toolTip = item.details == nil ? "Add description" : "Preview description"
-        desc.contentTintColor = item.details == nil ? .tertiaryLabelColor : .secondaryLabelColor
+        title.action = #selector(preview)
+        badge.isHidden = !item.inProgress
+        if item.inProgress {
+            badgeLabel.font = .systemFont(ofSize: 11, weight: .medium)
+            badgeLabel.alignment = .center
+            badgeLabel.textColor = NSColor(white: 0.12, alpha: 1)
+            badge.wantsLayer = true
+            badge.layer?.backgroundColor = TodoPalette.progress.cgColor
+            badge.layer?.cornerRadius = Self.tagRadius
+            badge.addSubview(badgeLabel)
+            addSubview(badge)
+        }
         link.title = "Link"
         link.isEnabled = !item.link.isEmpty
         link.toolTip = link.isEnabled ? item.link : "Edit the task to add a link"
-        link.contentTintColor = link.isEnabled ? .systemBlue : .tertiaryLabelColor
+        if link.isEnabled {
+            link.wantsLayer = true
+            link.layer?.cornerRadius = Self.tagRadius
+            link.layer?.backgroundColor = TodoPalette.blue.cgColor
+            link.contentTintColor = .white
+        } else {
+            link.contentTintColor = .tertiaryLabelColor
+        }
         link.action = #selector(openLink)
         more.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "Task actions")
         more.action = #selector(actions)
@@ -77,7 +99,7 @@ private final class TodoRow: NSView {
         menu.addItem(.separator())
         add("Delete task…", #selector(removeTask))
         self.menu = menu
-        for button in [title, check, desc, link] { button.menu = menu }
+        for button in [title, check, link] { button.menu = menu }
     }
 
     @available(*, unavailable)
@@ -88,12 +110,25 @@ private final class TodoRow: NSView {
         let end = bounds.width
         let y = bounds.height - 29
         check.frame = NSRect(x: 2, y: y, width: 26, height: 28)
-        title.frame = NSRect(x: 32, y: y, width: max(0, end - 148), height: 28)
+        let badgeWidth = badge.isHidden ? 0 : ceil(badgeLabel.intrinsicContentSize.width) + 12
+        let titleEnd = end - 73 - badgeWidth
+        title.frame = NSRect(x: 32, y: y, width: max(0, titleEnd - 36), height: 28)
         due.frame = NSRect(x: 30, y: 3, width: max(0, end - 32), height: 16)
-        desc.frame = NSRect(x: end - 113, y: y, width: 43, height: 28)
-        link.frame = NSRect(x: end - 69, y: y, width: 42, height: 28)
+        link.frame = NSRect(x: end - 69, y: y + 4, width: 42, height: 20)
+        if !badge.isHidden {
+            badge.frame = NSRect(x: titleEnd, y: link.frame.minY, width: badgeWidth, height: link.frame.height)
+            let height = ceil(badgeLabel.intrinsicContentSize.height)
+            badgeLabel.frame = NSRect(x: 0, y: (badge.bounds.height - height) / 2, width: badgeWidth, height: height)
+        }
         more.frame = NSRect(x: end - 26, y: y, width: 24, height: 28)
     }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit === due || hit === badge || hit === badgeLabel ? self : hit
+    }
+
+    override func mouseDown(with event: NSEvent) { preview() }
 
     @objc private func actions() { menu?.popUp(positioning: nil, at: NSPoint(x: 0, y: 0), in: more) }
     @objc private func mark() { action(.toggle) }
@@ -114,16 +149,18 @@ final class TodoPanel: NSView {
     private let list = TodoList()
     private let divider = NoteDivider()
     private let form = TodoForm()
+    private var clickMonitor: Any?
     private var historyVisible = false
     private var layoutKey: String?
     private lazy var collapsed = widthAnchor.constraint(equalToConstant: 0)
     private lazy var preferred = widthAnchor.constraint(equalToConstant: 380)
     private lazy var minimum = widthAnchor.constraint(greaterThanOrEqualToConstant: 300)
-    private var requestedWidth: CGFloat = 380
+    private(set) var requestedWidth: CGFloat = 380
     private(set) var requested = false
     var progressChanged: ((String) -> Void)? {
         didSet { progressChanged?(store.progress) }
     }
+    var resizeSidebar: ((CGFloat) -> Bool)?
     var returnFocus: (() -> Void)?
 
     init(store: TodoStore) {
@@ -152,13 +189,14 @@ final class TodoPanel: NSView {
         for view in [heading, date, create, scroll, form, divider] { addSubview(view) }
         divider.toolTip = "Drag to resize Todos. Double-click to reset."
         divider.resize = { [weak self] value in
-            guard let self else { return }
+            guard let self, self.resizeSidebar?(value) != true else { return }
             self.requestedWidth = min(700, max(300, value))
             self.preferred.constant = self.requestedWidth
             self.remember()
         }
         form.saveTask = { [weak self] in self?.save() }
         form.dismiss = { [weak self] in self?.dismiss() }
+        form.toggleProgress = { [weak self] id in self?.perform(.toggleProgress, id: id) }
         form.deleteTask = { [weak self] id in self?.delete(id) }
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: TodoStore.changed, object: store)
         reload()
@@ -166,6 +204,33 @@ final class TodoPanel: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let clickMonitor {
+            NSEvent.removeMonitor(clickMonitor)
+            self.clickMonitor = nil
+        }
+        guard window != nil else { return }
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            self?.handleOutsideClick(event)
+            return event
+        }
+    }
+
+    private func handleOutsideClick(_ event: NSEvent) {
+        guard event.window === window, !form.isHiddenOrHasHiddenAncestor, form.isPreview,
+              !form.bounds.contains(form.convert(event.locationInWindow, from: nil)) else { return }
+
+        // Let the clicked control finish first. Reloading now would replace the
+        // row under the pointer, and restoring terminal focus could steal the click.
+        let previous = form.id
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !form.isHidden, form.isPreview, form.id == previous else { return }
+            form.close()
+            reload()
+        }
+    }
 
     func bind(_ key: String?) {
         store.refreshDay()
@@ -243,14 +308,14 @@ final class TodoPanel: NSView {
     }
 
     @objc private func reload() {
-        form.refreshDueDay(from: store)
+        form.refreshTask(from: store)
         progressChanged?(store.progress)
         date.stringValue = TodoStore.displayDate(store.today)
         list.subviews.forEach { $0.removeFromSuperview() }
         needsLayout = true
         create.isEnabled = !store.loadFailed
         if store.loadFailed {
-            caption("Cannot read saved tasks", color: .systemOrange)
+            caption("Cannot read saved tasks", color: TodoPalette.orange)
             return
         }
         func add(_ item: DailyTodo) {
@@ -268,7 +333,7 @@ final class TodoPanel: NSView {
         }
         let delayed = store.delayed
         if !delayed.isEmpty {
-            caption("DELAYED  \(delayed.count)", color: .systemOrange)
+            caption("DELAYED  \(delayed.count)", color: TodoPalette.orange)
             for item in delayed { add(item) }
         }
         let planned = store.planned
@@ -347,10 +412,11 @@ final class TodoPanel: NSView {
         do {
             switch action {
             case .toggle: try store.apply(.toggle, to: id)
+            case .toggleProgress: try store.apply(.toggleProgress, to: id)
             case .move: try store.apply(.moveToToday, to: id)
             case .delete: delete(id)
             case .edit: present(item, preview: false)
-            case .preview: present(item, preview: item.details != nil)
+            case .preview: present(item, preview: true)
             case .copyLink:
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(item.link, forType: .string)

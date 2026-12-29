@@ -258,12 +258,47 @@ struct NotesCheck {
                                             characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
         precondition(todos.handle(submitEvent))
         precondition(tasks.progress == "Todos 0/1" && form.isHidden)
-        click("Desc")
+        precondition(!views(todos).contains { ($0 as? NSButton)?.title == "Desc" })
+        click("Review pull request")
+        let currentID = tasks.dueToday[0].id
+        click("In progress")
+        precondition(tasks.item(currentID)?.inProgress == true && tasks.progress == "Todos 0/1")
+        precondition(TodoStore(file: taskFile).item(currentID)?.inProgress == true)
+        precondition(views(todos).contains { ($0 as? NSTextField)?.stringValue == "In progress" })
+        click("In progress")
+        precondition(tasks.item(currentID)?.inProgress == false)
+        click("In progress")
         let body = form.editor.enclosingScrollView!
         let list = todos.subviews.compactMap { $0 as? NSScrollView }.first!
         precondition(form.isPreview && form.editor.string == description)
         precondition(body.frame.height >= 280 && list.frame.minY > form.frame.maxY)
         try checkBackdrop("description")
+        func clickBackground(_ view: NSView) {
+            let point = view.convert(NSPoint(x: 4, y: 4), to: nil)
+            let event = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
+                                           timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                           eventNumber: 0, clickCount: 1, pressure: 1)!
+            NSApp.sendEvent(event)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            root.layoutSubtreeIfNeeded()
+        }
+        clickBackground(form)
+        precondition(!form.isHidden)
+        let other = views(todos).compactMap { $0 as? NSButton }.first { $0.title == "Check staging build" }!
+        let center = other.convert(NSPoint(x: other.bounds.midX, y: other.bounds.midY), to: nil)
+        // A hidden window does not track the native button's mouse-up.
+        // Deliver the down event to the monitor and the button action in the same turn.
+        precondition(root.hitTest(center) === other)
+        let down = NSEvent.mouseEvent(with: .leftMouseDown, location: center, modifierFlags: [],
+                                      timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                      eventNumber: 1, clickCount: 1, pressure: 1)!
+        NSApp.sendEvent(down)
+        if form.id == currentID { other.sendAction(other.action!, to: other.target) }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        precondition(form.isPreview && form.id == tasks.delayed.first?.id)
+        clickBackground(terminal)
+        precondition(form.isHidden && tasks.item(currentID)?.inProgress == true)
+        click("Review pull request")
         click("Edit")
         let editHeight = body.frame.height
         precondition(editHeight >= 210 && list.frame.minY > form.frame.maxY)
@@ -279,10 +314,17 @@ struct NotesCheck {
         window.setContentSize(NSSize(width: 1400, height: 720))
         root.layoutSubtreeIfNeeded()
         form.title.stringValue = "Review sidebar changes"
+        clickBackground(terminal)
+        precondition(!form.isHidden && form.title.stringValue == "Review sidebar changes")
         click("Save task")
         try tasks.save(id: nil, title: "Test keyboard shortcuts", link: "", details: empty)
         try tasks.save(id: nil, title: "Update onboarding", link: "", details: empty)
+        precondition(tasks.item(currentID)?.inProgress == true)
         click("Mark done")
+        precondition(tasks.item(currentID)?.startedAt == nil)
+        click("Test keyboard shortcuts")
+        precondition(form.isPreview && form.editor.string.isEmpty)
+        click("Close")
         precondition(tasks.progress == "Todos 1/3")
         try tasks.save(id: nil, title: "Verify daily planner", link: "https://example.com",
                        details: NSAttributedString(string: "Verify saved progress"))
@@ -307,6 +349,7 @@ struct NotesCheck {
         precondition(tasks.planned.count == 1 && tasks.delayed.count == 1 && tasks.progress == "Todos 1/4")
         let future = tasks.planned[0]
         click("Verify daily planner")
+        click("Edit")
         precondition(form.dueDay == tasks.today)
         chooseDueDate(tomorrow)
         click("Save task")
@@ -318,6 +361,7 @@ struct NotesCheck {
         precondition(headers == ["  TODAY  1/3", "  DELAYED  1", "  PLANNED TASKS  2"])
         try checkBackdrop("due-dates")
         click("Ship release")
+        click("Edit")
         precondition(form.dueDay == future.plannedDay)
         try tasks.apply(.moveToToday, to: future.id)
         precondition(form.dueDay == tasks.today)

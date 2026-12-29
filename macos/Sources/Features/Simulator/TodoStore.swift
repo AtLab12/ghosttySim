@@ -6,6 +6,9 @@ struct DailyTodo: Codable, Equatable, Identifiable {
     // Local due date in yyyy-MM-dd, using the original storage key for existing tasks.
     var plannedDay: String
     var completedDay: String?
+    // Absent on tasks saved before progress tracking.
+    var startedAt: Date?
+    var inProgress: Bool { completedDay == nil && startedAt != nil }
     var title: String
     var link: String
     var details: Data?
@@ -141,7 +144,7 @@ final class TodoStore: NSObject {
         try persist(updated)
     }
 
-    enum Change { case toggle, moveToToday, delete }
+    enum Change { case toggle, toggleProgress, moveToToday, delete }
 
     func apply(_ action: Change, to id: UUID) throws {
         refreshDay()
@@ -150,6 +153,10 @@ final class TodoStore: NSObject {
         switch action {
         case .toggle:
             updated[index].completedDay = updated[index].completedDay == nil ? today : nil
+            updated[index].startedAt = nil
+        case .toggleProgress:
+            guard updated[index].completedDay == nil else { return }
+            updated[index].startedAt = updated[index].inProgress ? nil : now()
         case .moveToToday:
             updated[index].plannedDay = today
             updated[index].completedDay = nil

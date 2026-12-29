@@ -19,12 +19,14 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
     private let cancel = NSButton()
     private let save = NSButton()
     private let trash = NSButton()
+    private let progress = NSButton(checkboxWithTitle: "In progress", target: nil, action: nil)
     private var original: DailyTodo?
     private(set) var hasChanges = false
     private(set) var isPreview = false
     var id: UUID? { original?.id }
     var dismiss: (() -> Void)?
     var saveTask: (() -> Void)?
+    var toggleProgress: ((UUID) -> Void)?
     var deleteTask: ((UUID) -> Void)?
     var editing: Bool {
         guard let target = window?.firstResponder else { return false }
@@ -78,6 +80,11 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
             button.bezelStyle = .rounded
             button.controlSize = .regular
         }
+        progress.target = self
+        progress.action = #selector(changeProgress)
+        progress.controlSize = .small
+        addSubview(progress)
+        trash.toolTip = "Delete task"
         trash.image = NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete task")
         trash.isBordered = false
         trash.action = #selector(removeTask)
@@ -106,8 +113,10 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
         super.layout()
         let width = bounds.width
         let top = bounds.height
-        heading.frame = NSRect(x: 12, y: top - 30, width: max(0, width - 46), height: 22)
-        trash.frame = NSRect(x: width - 34, y: top - 30, width: 25, height: 25)
+        let statusWidth = progress.isHidden ? 0 : ceil(progress.fittingSize.width)
+        progress.frame = NSRect(x: width - 12 - statusWidth, y: top - 30, width: statusWidth, height: 22)
+        heading.frame = NSRect(x: 12, y: top - 30, width: max(0, width - 30 - statusWidth), height: 22)
+        trash.frame = NSRect(x: 10, y: 8, width: 28, height: 32)
         title.frame = NSRect(x: 10, y: top - 66, width: max(0, width - 20), height: 29)
         link.frame = NSRect(x: 10, y: top - 101, width: max(0, width - 20), height: 29)
         dueLabel.frame = NSRect(x: 12, y: top - 132, width: 78, height: 22)
@@ -125,13 +134,22 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
         dueDate.dateValue = TodoStore.date(for: day) ?? Date()
     }
 
-    func refreshDueDay(from store: TodoStore) {
+    private func updateProgress(_ item: DailyTodo?) {
+        progress.isHidden = item == nil || item?.completedDay != nil
+        progress.state = item?.inProgress == true ? .on : .off
+        needsLayout = true
+    }
+
+    func refreshTask(from store: TodoStore) {
         // A task can be rescheduled from its menu while the editor is open.
         if let original {
             guard let item = store.item(original.id) else {
                 close()
                 return
             }
+            self.original?.startedAt = item.startedAt
+            self.original?.completedDay = item.completedDay
+            updateProgress(item)
             if original.plannedDay != item.plannedDay && dueDay == original.plannedDay {
                 setDueDay(item.plannedDay)
                 self.original?.plannedDay = item.plannedDay
@@ -171,6 +189,7 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
         link.isHidden = preview
         formatting.toolbar.isHidden = preview
         trash.isHidden = item == nil
+        updateProgress(item)
         save.title = preview ? "Edit" : "Save task"
         save.toolTip = preview ? "Edit task" : "Save task (⌘Return)"
         cancel.title = preview ? "Close" : "Cancel"
@@ -185,6 +204,7 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
             editor.typingAttributes = [.font: NSFont.systemFont(ofSize: 16), .foregroundColor: NSColor.textColor]
         }
         formatting.updateSize()
+        hint.stringValue = preview ? "No description" : "Description"
         hint.isHidden = text.length != 0
         hasChanges = false
         superview?.needsLayout = true
@@ -203,7 +223,7 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
     func error(_ message: String) {
         heading.stringValue = message
         heading.toolTip = message
-        heading.textColor = .systemOrange
+        heading.textColor = TodoPalette.orange
     }
 
     func undoManager(for view: NSTextView) -> UndoManager? { history }
@@ -213,6 +233,12 @@ final class TodoForm: NSView, NSTextViewDelegate, NSTextFieldDelegate {
     func textDidChange(_ notification: Notification) {
         hasChanges = true
         hint.isHidden = !editor.string.isEmpty
+    }
+
+    @objc private func changeProgress() {
+        // The store notification updates the checkbox only after a successful write.
+        updateProgress(original)
+        if let id { toggleProgress?(id) }
     }
 
     @objc private func removeTask() { if let id { deleteTask?(id) } }
