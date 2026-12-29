@@ -26,8 +26,9 @@ For future updates, run `brew update && brew upgrade ghosttysim` inside GhosttyS
 
 GhosttySim is a macOS fork of Ghostty with an interactive iOS Simulator built into the terminal. The prototype lives on [`embedded-simulator-prototype`](https://github.com/AtLab12/ghosttySim/tree/embedded-simulator-prototype).
 
-- Press **⌘⇧S** to toggle a full-height panel on the right. Each Herdr workspace remembers its device and shares the sidebar layout with the other workspaces.
-- Open workspace Notes with **⌘⇧N** or daily Todos with **⌘⌥T**. Use split view to show any two panels together.
+- Press **⌥⌘S** to toggle a full-height panel on the right. Each Herdr workspace remembers its device and shares the sidebar layout with the other workspaces.
+- Open workspace Notes with **⌥⌘N** or daily Todos with **⌥⌘T**. Switch tabs without changing the sidebar width. In split view, resize each panel independently.
+- Click a task to preview its description and mark it **In progress**. Click outside the preview to dismiss it.
 - The Herdr footer shows Codex usage, task progress, CPU and RAM. Open **Detailed stats** for a breakdown by workspace.
 - Click the camera beside Home to save a full-resolution PNG of the selected simulator to Downloads.
 - Green dots mark running simulators. Use the power button to shut down the selected device without opening Device Hub.
