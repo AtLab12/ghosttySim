@@ -222,8 +222,13 @@ static CGFloat clampWidth(CGFloat width) {
   room.active = YES;
   [self.widthAnchor constraintGreaterThanOrEqualToConstant:0].active = YES;
 }
+- (CGFloat)preferredPanelWidth {
+  return ideal.constant;
+}
 - (void)resizePanel:(CGFloat)width finished:(BOOL)finished {
   if (self.hidden || !scope)
+    return;
+  if (self.resizeSidebar && self.resizeSidebar(width))
     return;
   ideal.constant =
       clampWidth(MIN(width, NSWidth(self.superview.bounds) - terminalReserve));

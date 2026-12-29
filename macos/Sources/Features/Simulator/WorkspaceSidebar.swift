@@ -29,6 +29,8 @@ final class WorkspaceSidebar: NSView {
     private let split = NSButton()
     private let close = NSButton()
     private lazy var barHeight = heightAnchor.constraint(equalToConstant: 0)
+    private lazy var singleWidth = widthAnchor.constraint(equalToConstant: 380)
+    private var widthKey: String?
     private var herdr = false
     private var switching = false
     enum Tab: Int, CaseIterable {
@@ -72,6 +74,15 @@ final class WorkspaceSidebar: NSView {
         close.target = self
         close.action = #selector(closeSidebar)
         addSubview(close)
+        // The header spans the entire sidebar. Prefer its width over individual
+        // panel preferences, while still allowing a narrow window to compress it.
+        singleWidth.priority = .init(NSLayoutConstraint.Priority.windowSizeStayPut.rawValue - 0.5)
+        let resize: (CGFloat) -> Bool = { [weak self] value in
+            self?.resizeSinglePanel(value) ?? false
+        }
+        notes.resizeSidebar = resize
+        todos.resizeSidebar = resize
+        simulator.resizeSidebar = resize
         simulator.didRestore = { [weak self] in self?.restored(openedForRun: $0) }
         isHidden = true
     }
@@ -137,9 +148,47 @@ final class WorkspaceSidebar: NSView {
         render()
     }
 
+    private func resizeSinglePanel(_ value: CGFloat) -> Bool {
+        guard singleWidth.isActive, let widthKey else { return false }
+        let available = (superview?.bounds.width ?? 0) - leftInset - 240
+        let width = min(700, max(300, min(value, available)))
+        if singleWidth.constant != width {
+            singleWidth.constant = width
+            UserDefaults.standard.set(width, forKey: widthKey)
+        }
+        return true
+    }
+
+    private func updateWidth(for current: Set<Tab>) {
+        guard !isHidden, current.count == 1, let tab = current.first,
+              let session = GSWorkspace.shared.sidebarKey else {
+            singleWidth.isActive = false
+            return
+        }
+        let key = session + ".singleWidth"
+        if widthKey != key || !singleWidth.isActive {
+            widthKey = key
+            if let saved = UserDefaults.standard.object(forKey: key) as? NSNumber {
+                singleWidth.constant = CGFloat(saved.doubleValue)
+            } else {
+                // Migrate the first visible tab without overwriting split widths.
+                let initial: CGFloat
+                switch tab {
+                case .notes: initial = notes.preferredWidth
+                case .todos: initial = todos.requestedWidth
+                case .simulator: initial = simulator.preferredPanelWidth
+                }
+                singleWidth.constant = min(700, max(300, initial))
+                UserDefaults.standard.set(singleWidth.constant, forKey: key)
+            }
+        }
+        singleWidth.isActive = true
+    }
+
     private func render() {
         let current = visible
         isHidden = !notes.available || current.isEmpty
+        updateWidth(for: current)
         simulator.setSharedHeaderVisible(!isHidden)
         barHeight.constant = isHidden ? 0 : 44
         tabs.selectedSegment = current.count == 1 ? current.first!.rawValue : -1

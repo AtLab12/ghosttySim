@@ -42,6 +42,7 @@ final class NotesPanel: NSView, NSTextViewDelegate {
         guard let view = scroll.documentView as? NSTextView else { fatalError("Missing document view") }
         return view
     }()
+    var resizeSidebar: ((CGFloat) -> Bool)?
     var returnFocus: (() -> Void)?
     var preferredWidth: CGFloat { preference?.width ?? 380 }
     var requested: Bool { preference?.visible == true }
@@ -78,7 +79,7 @@ final class NotesPanel: NSView, NSTextViewDelegate {
         addSubview(toolbar)
         divider.toolTip = "Drag to resize Notes. Double-click to reset."
         divider.resize = { [weak self] value in
-            guard let self else { return }
+            guard let self, self.resizeSidebar?(value) != true else { return }
             self.preference?.width = min(700, max(280, value))
             self.width.constant = self.preferredWidth
         }
