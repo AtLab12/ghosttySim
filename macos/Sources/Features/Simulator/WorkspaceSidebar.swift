@@ -1,5 +1,24 @@
 import AppKit
 
+enum GhosttySimShortcut: String {
+    case simulator = "s"
+    case notes = "n"
+    case todos = "t"
+    case run = "r"
+
+    init?(event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "r" {
+            self = .run
+            return
+        }
+        guard modifiers == [.option, .command],
+              let key = event.characters(byApplyingModifiers: []) else { return nil }
+        guard let panel = Self(rawValue: key.lowercased()), panel != .run else { return nil }
+        self = panel
+    }
+}
+
 final class WorkspaceSidebar: NSView {
     private let backdrop = SidebarBackdrop()
     let notes: NotesPanel
@@ -39,9 +58,9 @@ final class WorkspaceSidebar: NSView {
         tabs.target = self
         tabs.action = #selector(selectTab)
         tabs.segmentStyle = .rounded
-        tabs.setToolTip("Notes (⌘⇧N)", forSegment: 0)
-        tabs.setToolTip("Todos (⌘⌥T)", forSegment: 1)
-        tabs.setToolTip("Simulator (⌘⇧S)", forSegment: 2)
+        tabs.setToolTip("Notes (⌥⌘N)", forSegment: 0)
+        tabs.setToolTip("Todos (⌥⌘T)", forSegment: 1)
+        tabs.setToolTip("Simulator (⌥⌘S)", forSegment: 2)
         addSubview(tabs)
         split.target = self
         split.action = #selector(toggleSplit)

@@ -48,4 +48,4 @@ For `bazel run //ios:app -- --udid=ABC` with a runner accepting that flag, use `
 
 Use double-quoted JSON-compatible TOML strings, escaping quotes and backslashes. No trailing commas. Re-read the result, check the arguments against the example and verify which config wins from the intended directory. Run `gsim --targets` again for Git targets. Verify repo, checkout, defaultTarget, override and app paths. A valid override wins over the default. Do not paste raw source or secrets into chat. For legacy configs, direct roots win before inherited roots, deepest first.
 
-Report the file, scope and device mapping. Tell the user to select a simulator with ⌘⇧S in GhosttySim and run `gsim run`. If gsim is outside PATH, check ~/.local/bin/gsim or the app's Contents/MacOS/gsim. Do not edit shell profiles.
+Report the file, scope and device mapping. Tell the user to select a simulator with ⌥⌘S in GhosttySim and run `gsim run`. If gsim is outside PATH, check ~/.local/bin/gsim or the app's Contents/MacOS/gsim. Do not edit shell profiles.

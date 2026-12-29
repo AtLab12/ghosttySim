@@ -25,7 +25,7 @@ final class CodexUsageBar: NSView {
         todos.title = text
         todos.isHidden = false
         todoInset.isActive = true
-        todos.toolTip = "Daily tasks (⌘⌥T)"
+        todos.toolTip = "Daily tasks (⌥⌘T)"
     }
 
     var toggleNotes: (() -> Void)?
@@ -164,7 +164,7 @@ final class CodexUsageBar: NSView {
         notes.isBordered = false
         notes.target = self
         notes.action = #selector(showNotes)
-        notes.toolTip = "Toggle workspace notes (⌘⇧N)"
+        notes.toolTip = "Toggle workspace notes (⌥⌘N)"
         notes.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(notes)
         todos.isHidden = true

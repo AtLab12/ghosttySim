@@ -9,10 +9,6 @@ class TerminalViewContainer: NSView {
 
     private(set) lazy var sidebar = WorkspaceSidebar(simulator: simulatorPanel, store: .shared)
 
-    func toggleSimulator() {
-        sidebar.toggleSimulator()
-    }
-
     /// Background color applied with glass effect
     private(set) var glassEffectView: NSView?
     private var derivedConfig: DerivedConfig?

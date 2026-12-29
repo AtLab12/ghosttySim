@@ -673,30 +673,25 @@ class AppDelegate: NSObject,
         if let controller = NSApp.keyWindow?.windowController as? TerminalController,
            let sidebar = controller.terminalViewContainer?.sidebar {
             if sidebar.notes.handle(event) || sidebar.todos.handle(event) { return nil }
-            if event.modifierFlags.intersection([.command, .option, .shift, .control]) == .command,
-               event.charactersIgnoringModifiers?.lowercased() == "r",
-               !controller.commandPaletteIsShowing,
-               let surface = controller.focusedSurface,
-               NSApp.keyWindow?.firstResponder === surface,
-               CodexUsageBar.isHerdr(surface.surfaceModel?.foregroundPID) {
-                if !event.isARepeat { runInHerdr() }
-                return nil
-            }
-            if event.modifierFlags.intersection([.command, .option, .shift, .control]) == [.command, .option],
-               event.characters(byApplyingModifiers: [])?.lowercased() == "t" {
+            switch GhosttySimShortcut(event: event) {
+            case .run:
+                if !controller.commandPaletteIsShowing,
+                   let surface = controller.focusedSurface,
+                   NSApp.keyWindow?.firstResponder === surface,
+                   CodexUsageBar.isHerdr(surface.surfaceModel?.foregroundPID) {
+                    if !event.isARepeat { runInHerdr() }
+                    return nil
+                }
+            case .todos:
                 if event.isARepeat || sidebar.toggleTodos() { return nil }
-            }
-            if event.modifierFlags.intersection([.command, .option, .shift, .control]) == [.command, .shift],
-               event.charactersIgnoringModifiers?.lowercased() == "n" {
+            case .notes:
                 if event.isARepeat || sidebar.toggleNotes() { return nil }
+            case .simulator:
+                if !event.isARepeat { sidebar.toggleSimulator() }
+                return nil
+            case nil:
+                break
             }
-        }
-        if event.modifierFlags.intersection([.command, .option, .shift, .control]) == [.command, .shift],
-           event.charactersIgnoringModifiers?.lowercased() == "s",
-           let controller = NSApp.keyWindow?.windowController as? TerminalController,
-           let container = controller.terminalViewContainer {
-            if !event.isARepeat { container.toggleSimulator() }
-            return nil
         }
 
         // If the tab overview is visible and escape is pressed, close it.

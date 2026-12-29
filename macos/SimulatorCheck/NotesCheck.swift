@@ -4,8 +4,28 @@ import AppKit
 @main
 struct NotesCheck {
     @MainActor
+    private static func checkShortcuts() {
+        let keys: [(GhosttySimShortcut, UInt16)] = [(.notes, 45), (.simulator, 1), (.todos, 17), (.run, 15)]
+        for (shortcut, code) in keys {
+            func match(_ flags: NSEvent.ModifierFlags) -> GhosttySimShortcut? {
+                let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                                             timestamp: 0, windowNumber: 0, context: nil,
+                                             characters: shortcut.rawValue, charactersIgnoringModifiers: shortcut.rawValue,
+                                             isARepeat: false, keyCode: code)!
+                return GhosttySimShortcut(event: event)
+            }
+            precondition(match([.option, .command]) == (shortcut == .run ? nil : shortcut))
+            precondition(match([.shift, .command]) == nil)
+            precondition(match([.command]) == (shortcut == .run ? .run : nil))
+            precondition(match([.control, .option, .command]) == nil)
+        }
+        print("PASS Command-R, Option-Command panel shortcuts and modifier exclusions")
+    }
+
+    @MainActor
     static func main() throws {
         _ = NSApplication.shared
+        checkShortcuts()
         let session = UUID().uuidString
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(session)
         let defaults = UserDefaults(suiteName: session)!

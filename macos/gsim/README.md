@@ -1,6 +1,6 @@
 # gsim run
 
-Open GhosttySim and select an iOS simulator in the Herdr workspace with **⌘⇧S**. From your project, run `gsim run`. The app reveals the saved simulator, boots it if needed, and waits for the Metal display to attach. If you have not selected a phone, choose one in the panel and repeat the command. No project files are read for runner configuration.
+Open GhosttySim and select an iOS simulator in the Herdr workspace with **⌥⌘S**. From your project, run `gsim run`. The app reveals the saved simulator, boots it if needed, and waits for the Metal display to attach. If you have not selected a phone, choose one in the panel and repeat the command. No project files are read for runner configuration.
 
 The terminal invokes the configured executable directly, preserving its PATH, interactive input, output, signals, and exit status. Your runner owns the build, install and launch. It must honor the supplied device identifier. Its own behavior determines whether it opens Device Hub.
 

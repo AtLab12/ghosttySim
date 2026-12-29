@@ -146,7 +146,7 @@ static CGFloat clampWidth(CGFloat width) {
   picker.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
   [self addSubview:picker];
   closeButton = [self button:@"xmark"
-                       title:@"Hide simulator (⌘⇧S)"
+                       title:@"Hide simulator (⌥⌘S)"
                       action:@selector(toggle)];
   homeButton = [self button:@"house" title:@"Home" action:@selector(home)];
   screenshotButton = [self button:@"camera"
